@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "name": "layout_2br_violations",
+    "desc": "两室一厅一卫 8.4x6.0 违规演示版：床头悬空x2、门冲床x2、灶槽过近、内门对冲，共6处",
+    "unit": "meter",
+    "coord": "2D top-view, y-up; heading in degrees, 0=+x, 90=+y; furniture faces heading, head/back edge is opposite",
+    "door_normal": "points from door into the main/corridor space",
+    "door_swing": "direction the door opens into the room (used by FS-BED-002 fan test)"
+  },
+  "walls": [
+    { "id": "W-S",   "a": [0.0, 0.0],   "b": [8.4, 0.0],   "solid": true, "is_window_wall": false },
+    { "id": "W-N",   "a": [0.0, 6.0],   "b": [8.4, 6.0],   "solid": true, "is_window_wall": false },
+    { "id": "W-W",   "a": [0.0, 0.0],   "b": [0.0, 6.0],   "solid": true, "is_window_wall": false },
+    { "id": "W-E",   "a": [8.4, 0.0],   "b": [8.4, 6.0],   "solid": true, "is_window_wall": false },
+    { "id": "P-K1",  "a": [5.6, 0.0],   "b": [5.6, 2.4],   "solid": true, "is_window_wall": false },
+    { "id": "P-K2",  "a": [5.6, 2.4],   "b": [8.4, 2.4],   "solid": true, "is_window_wall": false },
+    { "id": "P-B1",  "a": [0.0, 3.0],   "b": [3.4, 3.0],   "solid": true, "is_window_wall": false },
+    { "id": "P-B2",  "a": [5.6, 3.0],   "b": [8.4, 3.0],   "solid": true, "is_window_wall": false },
+    { "id": "P-B1E", "a": [3.4, 3.0],   "b": [3.4, 6.0],   "solid": true, "is_window_wall": false },
+    { "id": "P-B2W", "a": [5.6, 3.0],   "b": [5.6, 6.0],   "solid": true, "is_window_wall": false },
+    { "id": "P-TS",  "a": [3.4, 4.2],   "b": [5.6, 4.2],   "solid": true, "is_window_wall": false }
+  ],
+  "doors": [
+    { "id": "D-entry", "kind": "entry",  "center": [1.0, 0.0], "normal": [0.0, 1.0],  "width": 1.0, "wall_id": "W-S" },
+    { "id": "D-kit",   "kind": "inner",  "center": [5.6, 1.2], "normal": [-1.0, 0.0], "width": 0.8, "wall_id": "P-K1", "swing": [1.0, 0.0] },
+    { "id": "D-bed1",  "kind": "inner",  "center": [3.4, 3.8], "normal": [1.0, 0.0],  "width": 0.8, "wall_id": "P-B1E", "swing": [-1.0, 0.0] },
+    { "id": "D-bed2",  "kind": "inner",  "center": [5.6, 3.8], "normal": [-1.0, 0.0], "width": 0.8, "wall_id": "P-B2W", "swing": [1.0, 0.0] },
+    { "id": "D-toilet","kind": "toilet", "center": [4.5, 4.2], "normal": [0.0, -1.0], "width": 0.8, "wall_id": "P-TS", "swing": [0.0, 1.0] }
+  ],
+  "windows": [
+    { "id": "WIN-B1", "center": [1.7, 6.0], "normal": [0.0, -1.0], "width": 1.5, "wall_id": "W-N" },
+    { "id": "WIN-B2", "center": [7.0, 6.0], "normal": [0.0, -1.0], "width": 1.5, "wall_id": "W-N" },
+    { "id": "WIN-LV", "center": [0.0, 1.8], "normal": [1.0, 0.0],  "width": 1.8, "wall_id": "W-W" }
+  ],
+  "furniture": [
+    { "id": "bed-101",  "type": "bed",   "center": [1.7, 4.4], "heading": 90, "size": [1.5, 2.0], "height": 0.5 },
+    { "id": "bed-201",  "type": "bed",   "center": [7.0, 4.4], "heading": 90, "size": [1.5, 2.0], "height": 0.5 },
+    { "id": "sofa-101", "type": "sofa",  "center": [2.6, 1.4], "heading": 0,  "size": [2.2, 0.9], "height": 0.8 },
+    { "id": "stove-101","type": "stove", "center": [7.8, 0.5], "heading": 0,  "size": [0.6, 0.5], "height": 0.9 },
+    { "id": "sink-101", "type": "sink",  "center": [6.9, 0.45],"heading": 0,  "size": [0.5, 0.5], "height": 0.9 }
+  ]
+}

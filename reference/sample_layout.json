@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "name": "demo_layout_violations",
+    "unit": "meter",
+    "coord": "2D top-view, y-up; heading in degrees, 0=+x, 90=+y; furniture faces heading, head/back edge is opposite",
+    "door_normal": "points from door into the space it faces (entry: into home; inner doors: into corridor/main space)",
+    "door_swing": "optional [dx,dy], direction the door opens into the room; default = normal for entry, -normal for inner doors; used by FS-BED-002 fan test"
+  },
+  "walls": [
+    { "id": "W-S", "a": [0.0, 0.0], "b": [4.2, 0.0], "solid": true, "is_window_wall": false },
+    { "id": "W-N", "a": [0.0, 2.8], "b": [4.2, 2.8], "solid": true, "is_window_wall": false },
+    { "id": "W-W", "a": [0.0, 0.0], "b": [0.0, 2.8], "solid": true, "is_window_wall": false },
+    { "id": "W-E", "a": [4.2, 0.0], "b": [4.2, 2.8], "solid": true, "is_window_wall": false },
+    { "id": "P-1", "a": [3.4, 1.2], "b": [4.2, 1.2], "solid": true, "is_window_wall": false },
+    { "id": "P-2", "a": [3.4, 2.0], "b": [4.2, 2.0], "solid": true, "is_window_wall": false }
+  ],
+  "doors": [
+    { "id": "D-entry",  "kind": "entry",  "center": [0.9, 0.0], "normal": [0.0, 1.0],  "width": 1.0, "wall_id": "W-S" },
+    { "id": "D-toilet", "kind": "toilet", "center": [1.9, 2.8], "normal": [0.0, -1.0], "width": 0.8, "wall_id": "W-N" },
+    { "id": "D-bedr",   "kind": "inner",  "center": [3.6, 1.2], "normal": [0.0, 1.0],  "width": 0.8, "wall_id": "P-1" },
+    { "id": "D-corr",   "kind": "inner",  "center": [3.6, 2.0], "normal": [0.0, -1.0], "width": 0.8, "wall_id": "P-2" }
+  ],
+  "windows": [
+    { "id": "WIN-1", "center": [0.9, 2.8], "normal": [0.0, -1.0], "width": 1.0, "wall_id": "W-N" }
+  ],
+  "furniture": [
+    { "id": "bed-001",  "type": "bed",   "center": [2.0, 1.5], "heading": 90, "size": [1.5, 2.0], "height": 0.5 },
+    { "id": "stove-01", "type": "stove", "center": [3.9, 0.4], "heading": 0,  "size": [0.6, 0.5], "height": 0.9 },
+    { "id": "sink-01",  "type": "sink",  "center": [3.3, 0.4], "heading": 0,  "size": [0.5, 0.5], "height": 0.9 }
+  ]
+}

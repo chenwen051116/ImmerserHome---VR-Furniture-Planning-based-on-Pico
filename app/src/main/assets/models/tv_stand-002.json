@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "id": "tv_stand-002",
+    "name": "工业风电视柜",
+    "description": "黑钢框架外露铆钉，做旧实木层板，水泥灰质感侧板，粗犷硬朗",
+    "status": "draft"
+  },
+  "classification": {
+    "category": "tv_stand",
+    "room_types": [
+      "living_room"
+    ]
+  },
+  "geometry": {
+    "width_m": 1.601,
+    "height_m": 0.651,
+    "depth_m": 0.523
+  },
+  "coordinate_system": {
+    "unit": "m",
+    "up_axis": "+Y",
+    "forward_axis": "+Z",
+    "origin_rule": "center"
+  },
+  "style_assessment": {
+    "score_scale": "0_to_1",
+    "tags": [
+      "style.industrial"
+    ],
+    "scores": {
+      "industrial": 0.85,
+      "modern": 0.35
+    },
+    "score_origin": "human_input"
+  },
+  "placement": {
+    "support_surface": "floor",
+    "against_wall": true
+  }
+}

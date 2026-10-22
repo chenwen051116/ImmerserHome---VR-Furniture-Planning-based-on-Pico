@@ -186,6 +186,10 @@ internal data class PlacedSummary(
     val x: Float,
     val z: Float,
     val yawDegrees: Float,
+    /** Unscaled bounding-box half-extents of this object's own model. */
+    val halfExtents: Vector3,
+    /** Uniform scale the object was dropped at. */
+    val scale: Float,
 )
 
 /**
@@ -223,6 +227,19 @@ internal class PlacementController {
     /** True when no overlap-free spot exists near the aim; dropping is blocked. */
     var isGhostBlocked: Boolean = false
         private set
+
+    /**
+     * Armed = the aim loop is allowed to show the ghost. Disarmed after a [drop] so the
+     * preview stays hidden until the user explicitly resumes (no auto-rebuilt red ghost).
+     */
+    var ghostArmed: Boolean = false
+        private set
+
+    /** Human-readable reason the ghost is blocked, or null when it is free or hidden. */
+    val blockedReason: String?
+        get() = ghostBlockedReason
+
+    private var ghostBlockedReason: String? = null
 
     private var navigationRoot: Entity? = null
     private var scene: Scene? = null
@@ -308,6 +325,7 @@ internal class PlacementController {
         ghostPreviewMaterial = null
         ghostTintBlocked = false
         isGhostBlocked = false
+        ghostBlockedReason = null
         collisionMesh?.close()
         collisionMesh = null
     }
@@ -323,7 +341,9 @@ internal class PlacementController {
         modelFile = file
         selectedModelName = displayName
         manualYaw = null
-        return reloadSelection()
+        val ok = reloadSelection()
+        if (ok) ghostArmed = true
+        return ok
     }
 
     /** Sets a manual yaw override (null = auto-face the user). Applies to the ghost immediately. */
@@ -389,6 +409,7 @@ internal class PlacementController {
         ghostPreviewMaterial = previewMaterial
         ghostTintBlocked = false
         isGhostBlocked = false
+        ghostBlockedReason = null
         collisionMesh = mesh
         modelHalfExtents =
             bounds?.size?.let { Vector3(it.x / 2f, it.y / 2f, it.z / 2f) }
@@ -417,6 +438,10 @@ internal class PlacementController {
         val scene = this.scene ?: return hideGhost()
         val navRoot = this.navigationRoot ?: return hideGhost()
         val ghostEntity = this.ghost ?: return
+        if (!ghostArmed) {
+            hideGhost()
+            return
+        }
 
         val direction = rotationScene.rotateVector(CONTROLLER_FORWARD)
         val anchor =
@@ -449,6 +474,13 @@ internal class PlacementController {
                 PlanPoint(anchorLocal.x, anchorLocal.z),
                 footprintMargin + objectRadius,
             )
+        // Distance the clamp moved the aim — large values mean the user is aiming at/through
+        // a wall, so the block reason should mention "wall edge" rather than "furniture full".
+        val clampShift =
+            hypot(
+                (clampedPlan.x - anchorLocal.x).toDouble(),
+                (clampedPlan.z - anchorLocal.z).toDouble(),
+            ).toFloat()
         val anchorX = clampedPlan.x + navOffset.x
         val anchorZ = clampedPlan.z + navOffset.z
 
@@ -501,7 +533,9 @@ internal class PlacementController {
                     margin = footprintMargin + halfDiagonal,
                 )
             if (separated == null) {
-                setGhostBlocked(true)
+                val reason =
+                    if (clampShift > 0.05f) "已贴到墙边，空间不足" else "附近已放置家具太满"
+                setGhostBlocked(true, reason)
             } else {
                 restLocal = Vector3(separated.x, restLocal.y, separated.z)
                 setGhostBlocked(false)
@@ -533,8 +567,9 @@ internal class PlacementController {
         }
 
     /** Updates the blocked flag and retints the ghost (green = free, red = no free space). */
-    private fun setGhostBlocked(blocked: Boolean) {
+    private fun setGhostBlocked(blocked: Boolean, reason: String? = null) {
         isGhostBlocked = blocked
+        ghostBlockedReason = if (blocked) reason else null
         if (blocked == ghostTintBlocked) return
         ghostTintBlocked = blocked
         ghostPreviewMaterial?.setBaseColor(if (blocked) GHOST_BLOCKED_COLOR else GHOST_FREE_COLOR)
@@ -544,6 +579,7 @@ internal class PlacementController {
     fun hideGhost() {
         ghost?.enabled = false
         isGhostBlocked = false
+        ghostBlockedReason = null
     }
 
     /**
@@ -553,6 +589,24 @@ internal class PlacementController {
      */
     fun releaseSelectionGhost() {
         releaseSelectionResources()
+    }
+
+    /**
+     * Re-arms the ghost and rebuilds it — used by the HUD "继续放置" button after [drop]
+     * auto-hid the preview so the user can keep placing the same model.
+     */
+    suspend fun resumeGhost() {
+        ghostArmed = true
+        reloadSelection()
+    }
+
+    /**
+     * Disarms and hides the ghost without clearing the model selection — used by the HUD
+     * "完成" button to exit placement mode cleanly.
+     */
+    fun disarmGhost() {
+        ghostArmed = false
+        hideGhost()
     }
 
     /**
@@ -583,8 +637,10 @@ internal class PlacementController {
                 yawDegrees = null,
                 allowConvexFallback = true,
             )
-        // Restore the preview for the next drop (keeps the model selection).
-        reloadSelection()
+        // Disarm the ghost so the aim loop does not immediately rebuild a red preview
+        // on top of the just-dropped object. The user taps "继续放置" to resume.
+        ghostArmed = false
+        hideGhost()
         return placed
     }
 
@@ -625,6 +681,8 @@ internal class PlacementController {
                 x = transform.position.x,
                 z = transform.position.z,
                 yawDegrees = yawOfQuaternionDegrees(transform.quaternion),
+                halfExtents = placed.halfExtents,
+                scale = placed.scale,
             )
         }
 

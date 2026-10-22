@@ -1,0 +1,703 @@
+{
+  "FS-BED-001": {
+    "id": "FS-BED-001",
+    "name": "床头靠实墙",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "head_edge = bbox edge opposite to heading h; gap = min_dist(head_edge, solid_walls); wall = nearest solid_wall; violate = (gap > GAP_HEAD_WALL) or (wall.length < bed.width) or (wall.is_window_wall)",
+      "params": {
+        "gap_max": "GAP_HEAD_WALL"
+      }
+    },
+    "violation_text": "床头悬空或靠窗。传统居住观念认为床头缺乏实墙依靠则缺乏安全感和稳定感；从环境心理角度看，贴实墙入睡的确定感更高。",
+    "suggestion_template": "建议将 {object_id} 床头旋转至紧邻 {wall_id} 实墙。",
+    "fix": {
+      "type": "rotate_translate",
+      "desc": "床头朝向最近实墙，贴合 GAP_HEAD_WALL 以内"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「宅内形吉凶宜忌」p.458",
+        "key_claim": "宅内形总纲强调居所形体宜有依托、忌悬空无凭——安床靠实墙是传统安床原则的核心",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "增田奏《住宅设计解剖书》（第2版），赵可译，南海出版公司 2018.9，ISBN 978-7-5442-9307-5，「卧室」章 p.54",
+        "key_claim": "「床的位置摆错了，半夜就要扑上床了」：床位决定窗、插座、灯与上下床动线，床头贴墙是设计要点",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，徐苏斌《风水说中的心理场因素》p.129",
+        "key_claim": "风水禁忌中大量内容对应视知觉与心理场规律：完整、有依托的布局提供安定感",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-BED-002": {
+    "id": "FS-BED-002",
+    "name": "床不对门（门冲床）",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "dist(door.center, bed.bbox) < DIST_DOOR_BED and door opening cone(+/- ANGLE_DOOR_FAN) intersects bed.bbox and headboard not on door wall segment",
+      "params": {
+        "dist_max": "DIST_DOOR_BED",
+        "half_angle": "ANGLE_DOOR_FAN"
+      }
+    },
+    "violation_text": "床正对房门，开门视线直及卧床。传统安床忌讳门冲；从隐私角度看，卧床处于开门视线内影响休息安全感。",
+    "suggestion_template": "旋转床位避开开门视线锥，或建议加门帘。",
+    "fix": {
+      "type": "rotate_translate",
+      "desc": "床位避开视线锥或建议门帘遮挡"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章 宅内形安床诸条【该版安床条目页码待补】",
+        "key_claim": "传统安床原则：床不宜正对房门，开门直视卧床为忌",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "增田奏《住宅设计解剖书》（第2版），赵可译，南海出版公司 2018.9，ISBN 978-7-5442-9307-5，「卧室」章 p.54",
+        "key_claim": "床位与门的关系决定动线与视隐私：开门即见床的布局被认为不佳，作者以图解说明床位与门窗的相对关系",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-BED-003": {
+    "id": "FS-BED-003",
+    "name": "床不对镜",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "for each furniture type=mirror: angle(mirror normal, line(mirror.center, bed.center)) < ANGLE_DOOR_FAN and dist < 4.0 and los == true",
+      "params": {
+        "half_angle": "ANGLE_DOOR_FAN",
+        "dist_max": 4.0
+      }
+    },
+    "violation_text": "镜面正对床。传统认为镜对床为忌；现代解释为夜间反光与突发视像易造成惊扰，影响入睡体验。",
+    "suggestion_template": "调整镜面朝向或移入衣柜内（翻门镜）。",
+    "fix": {
+      "type": "rotate",
+      "desc": "镜面偏转出视线锥"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "通行形法禁忌：镜不宜对床（各形法出版物散见，具体图解版页码待补；另 FS-BED-003 镜子对象标注方式需与 Taven 对齐——见讨论稿开放问题 3）",
+        "key_claim": "镜对床是民间通行禁忌，本条 cultural 依据以访谈佐证为主，规则库保留 modern 转译",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，徐苏斌《风水说中的心理场因素》p.129",
+        "key_claim": "夜间突发视像与心理惊扰对应视知觉的不安定因素，为该禁忌提供环境心理解释",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-BED-004": {
+    "id": "FS-BED-004",
+    "name": "横梁压床",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "beam top-view projection rectangle intersects bed.bbox",
+      "params": {}
+    },
+    "violation_text": "床位于横梁投影带内。传统称「横梁压顶」为忌；对应心理压迫感与净高局促。",
+    "suggestion_template": "将床移出梁投影带；无法避开时建议吊顶弱化。",
+    "fix": {
+      "type": "translate",
+      "desc": "床移出梁投影带，或建议吊顶"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章 宅内形诸忌（梁下安床）【该版页码待补】",
+        "key_claim": "梁下安床/坐卧属传统宅内形禁忌；数据依赖 beams 字段，若 v1 拿不到梁数据则降级为用户标注触发（讨论稿开放问题 1）",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-BED-005": {
+    "id": "FS-BED-005",
+    "name": "床头不靠窗",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "FS-BED-001 branch: headboard against window wall segment -> violation",
+      "params": {
+        "gap_max": "GAP_HEAD_WALL"
+      }
+    },
+    "violation_text": "床头贴靠窗墙。窗墙缺乏实体依靠，且温湿度与光线波动大，传统与现代解释一致。",
+    "suggestion_template": "同 FS-BED-001：床头旋转至紧邻实墙。",
+    "fix": {
+      "type": "rotate_translate",
+      "desc": "床头朝向最近实墙"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「宅内形吉凶宜忌」p.458",
+        "key_claim": "居所形体宜实忌虚，窗墙属虚不含靠——本条为 FS-BED-001 的窗墙分支，共用出处",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-BED-006": {
+    "id": "FS-BED-006",
+    "name": "床侧通道",
+    "category": "bedroom",
+    "layer": "L1",
+    "dual_flag": "ergonomic+culture",
+    "severity": "low",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "at least one side of bed.bbox long edges has clearance >= 0.60m (bbox expand 0.6m intersect other furniture/walls)",
+      "params": {
+        "clearance_min": 0.6
+      }
+    },
+    "violation_text": "床两侧均无下床通道。人因上影响下床与整理床铺；传统布局观念同样要求床侧留有空隙（「床边有路」）。",
+    "suggestion_template": "调整相邻家具，为床侧留出下床通道。",
+    "fix": {
+      "type": "translate_others",
+      "desc": "移开侵占床侧通道的家具"
+    },
+    "source": [
+      {
+        "type": "paper",
+        "ref": "GB 55038-2025《住宅项目规范》第4.1.13条（正文 p.10，已核对原文扫描件）",
+        "key_claim": "套内入口过道净宽不应小于1.10m；通往卧室、起居室的过道净宽不应小于1.00m；通往厨房、卫生间、贮藏室的过道净宽不应小于0.90m",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "（美）阿尔文·R·蒂利《人体工程学图解——设计中的人体因素》，朱涛译，中国建筑工业出版社 1998.7，ISBN 7-112-03474-4，「居住空间：卧室空间（二）」约 p.30（扫描件 PDF p.41）",
+        "key_claim": "卧室平面布置图给出床侧通行与轮椅回转（1525mm）、床边走道 760mm 等净空尺寸，人因阈值高于本规则 0.60m 下限",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "增田奏《住宅设计解剖书》（第2版），赵可译，南海出版公司 2018.9，ISBN 978-7-5442-9307-5，「卧室」章 p.54",
+        "key_claim": "靠墙一侧上下床的动线便利性是床位布局的设计要点",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-ENT-001": {
+    "id": "FS-ENT-001",
+    "name": "大门对卫生间门",
+    "category": "entrance",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "angle(d_entry.n, d_toilet.n) in [160,180+20 relative] and dist(center_d1, center_d2) < 3.0 and los(d1.center, d2.center) == true",
+      "params": {
+        "dist_max": 3.0
+      }
+    },
+    "violation_text": "大门直对卫生间门。传统居住观念认为秽气之门与大门相对为忌；从环境心理角度看，开门即见卫生间也会影响来访观感与私密感。",
+    "suggestion_template": "建议卫生间常闭门，或加设玄关隔断/门帘，也可由 AI 布置调整隔断。",
+    "fix": {
+      "type": "add_partition",
+      "desc": "在两门视线之间生成隔断或调整门向错开"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，第一章论宅外形「门前屋后地形宜忌」p.120-121",
+        "key_claim": "宅外形条目明列诸门忌（如「井不可当大门」）；通行本卷六有「重重宅户，三门莫相对，必主门户退」——门门相对是形法核心禁忌【本版三门莫相对页码待补】",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，宋昆/易林《阳宅相法简析》p.89",
+        "key_claim": "「门是宅院的咽喉，阳宅相法中每有『气口』之喻」，门关联出入平安与邻里关系；门气不宜过强或过弱——门类禁忌有学术研究综述背书",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-ENT-002": {
+    "id": "FS-ENT-002",
+    "name": "开门见灶",
+    "category": "entrance",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "cone from d_entry.center along n with half-angle ANGLE_DOOR_FAN hits any vertex of stove.bbox, dist < 5.0, los == true",
+      "params": {
+        "half_angle": "ANGLE_DOOR_FAN",
+        "dist_max": 5.0
+      }
+    },
+    "violation_text": "入门视线直达灶台。通行阳宅口诀有「开门见灶，钱财多耗」之说；从居住体验看，来客视线直及烹饪区也影响厨房操作私密性。",
+    "suggestion_template": "在入口与灶台之间增加隔断，或调整橱柜布局使灶台移出视线锥。",
+    "fix": {
+      "type": "add_partition",
+      "desc": "生成隔断或平移灶台出视线锥"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《阳宅三要》（清·赵九峰）——通行归于该书，多来源一致【原书卷次页码待核，建议借整理本核对】",
+        "key_claim": "通行引用「开门见灶，钱财多耗」：入门见灶为破财之局；同书并有「厨房灶位，乃养命之源，万物皆由饮食而得」——灶位为阳宅三要素（门/主/灶）之一",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "《鲁班经》宅舍篇——通行引作「开门见灶，其家虚耗」【版本与原文待核】",
+        "key_claim": "明代典籍中的同义表述，佐证该禁忌在明清住宅传统中的普遍性",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「火唵说：论厨房的吉凶方位」p.467（已核对扫描件）",
+        "key_claim": "厨房方位存在系统禁忌表述（火庵/灶位诸说），说明灶位是阳宅形法的重点审查对象",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-ENT-003": {
+    "id": "FS-ENT-003",
+    "name": "穿堂煞（大门直对阳台/大窗）",
+    "category": "entrance",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "exists window/balcony door W: angle(line(d_entry.center, W.center), d_entry.n) < ANGLE_ALIGNED and los(d_entry.center, W.center) == true",
+      "params": {
+        "angle_tol": "ANGLE_ALIGNED"
+      }
+    },
+    "violation_text": "大门与阳台/大窗直通。传统称「穿心杀」，认为气流直进直出、不聚；从建筑环境角度看，对应通风短路、私密性差。",
+    "suggestion_template": "入门处增加玄关柜/屏风，可由 AI 布置自动在门内 1.2-1.8m 处生成鞋柜方案。",
+    "fix": {
+      "type": "add_partition",
+      "desc": "在门内生成玄关柜打断视线直通"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「宅内形吉凶宜忌：常见的宅内煞形」p.458",
+        "key_claim": "宅内形篇明列「开门直射谓之穿心杀」类煞形，前后贯通格局为形法所忌",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，尚廓《中国风水格局的构成、生态环境与景观》p.37-43【页码据目录】",
+        "key_claim": "「藏风聚气」源于围合性环境选择经验：入门直通对应气流短路，与现代居住对围合感的要求一致",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-GEN-001": {
+    "id": "FS-GEN-001",
+    "name": "内门对冲（门对门）",
+    "category": "general",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "any two inner doors: each door normal within 30 deg of line to the other door center, dist < 3.0, los == true",
+      "params": {
+        "angle_tol": 30,
+        "dist_max": 3.0
+      }
+    },
+    "violation_text": "内门两两相对。传统有「三门莫相对」之说；对应视线贯通与私密性干扰。",
+    "suggestion_template": "错位开门或加隔断；装修期可建议改门位（与硬装阶段联动）。",
+    "fix": {
+      "type": "add_partition",
+      "desc": "隔断或建议改门位"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，第一章论宅外形 门户诸忌（通行本卷六「重重宅户，三门莫相对，必主门户退」）【本版页码待定位】",
+        "key_claim": "门门相对是《阳宅十书》明列的居宅禁忌，FS-ENT-001 为其特例，实现共用核心函数",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，宋昆/易林《阳宅相法简析》p.89",
+        "key_claim": "门为气口、关联私密性——门对门的视线贯通与「门气不宜过强」论述一致",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-GEN-002": {
+    "id": "FS-GEN-002",
+    "name": "镜面对大门",
+    "category": "general",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "mirror normal cone(+/- ANGLE_DOOR_FAN) hits entry door, dist < 3.0, los == true",
+      "params": {
+        "half_angle": "ANGLE_DOOR_FAN",
+        "dist_max": 3.0
+      }
+    },
+    "violation_text": "玄关镜正对大门。传统忌镜冲门；对应入门眩光与惊扰。",
+    "suggestion_template": "玄关镜侧移或改为不直对大门的角度。",
+    "fix": {
+      "type": "rotate",
+      "desc": "镜面偏转出视线锥"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "通行形法禁忌：镜不宜冲门【图解版页码待补，访谈佐证】",
+        "key_claim": "镜冲门为民间通行禁忌，现代转译为入门眩光/突发视像",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，宋昆/易林《阳宅相法简析》p.89",
+        "key_claim": "门为气口，入门处视觉干扰与「门气」调节论述一致",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-GEN-003": {
+    "id": "FS-GEN-003",
+    "name": "主通道净宽",
+    "category": "general",
+    "layer": "L1",
+    "dual_flag": "ergonomic+culture",
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "static shortest path entry -> living/main bedroom/kitchen; min corridor clear width (between furniture bboxes) < DIST_CORRIDOR_MIN",
+      "params": {
+        "width_min": "DIST_CORRIDOR_MIN"
+      }
+    },
+    "violation_text": "主通道净宽不足。人因与规范要求主通道 0.90-1.00m；传统布局观念同样强调「路」宜畅。",
+    "suggestion_template": "收窄/移出侵占通道的家具。",
+    "fix": {
+      "type": "translate_others",
+      "desc": "移出侵占通道的家具"
+    },
+    "source": [
+      {
+        "type": "paper",
+        "ref": "GB 55038-2025《住宅项目规范》第4.1.13条（正文 p.10，已核对原文扫描件）",
+        "key_claim": "套内入口过道净宽不应小于1.10m；通往卧室、起居室的过道净宽不应小于1.00m；通往厨房、卫生间、贮藏室的过道净宽不应小于0.90m（2025-05-01 起实施，全文强制）",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "paper",
+        "ref": "GB 50096-2011《住宅设计规范》第5.7.1条（PDF p.8，已核对原文文字层）",
+        "key_claim": "套内入口过道净宽不宜小于1.20m；通往卧室、起居室(厅)的过道净宽不应小于1.00m；通往厨房、卫生间、贮藏室的过道净宽不应小于0.90m",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-GEN-004": {
+    "id": "FS-GEN-004",
+    "name": "窗前遮光",
+    "category": "general",
+    "layer": "L1",
+    "dual_flag": "ergonomic+culture",
+    "severity": "low",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "tall furniture (h > 1.2m) bbox intersects 0.5m depth band along window inward normal",
+      "params": {
+        "height_min": 1.2,
+        "band_depth": 0.5
+      }
+    },
+    "violation_text": "高家具遮挡窗前采光面。传统讲「明堂开阔、纳气」；现代对应日照与采光质量下降。",
+    "suggestion_template": "高家具移离窗前，采光面留空。",
+    "fix": {
+      "type": "translate",
+      "desc": "高家具移出窗前深度带"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，尚廓《中国风水格局的构成、生态环境与景观》p.37-43【页码据目录】",
+        "key_claim": "「藏风聚气/明堂开阔」对应采光、通风与开敞感的环境选择经验",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「宅内形吉凶宜忌」p.458",
+        "key_claim": "宅内形忌壅塞，门窗前宜开阔通透",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-KIT-001": {
+    "id": "FS-KIT-001",
+    "name": "水火不相冲（灶台 vs 水槽）",
+    "category": "kitchen",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "high",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "dist(stove.bbox, sink.bbox) < GAP_STOVE_SINK",
+      "params": {
+        "gap_min": "GAP_STOVE_SINK"
+      }
+    },
+    "violation_text": "灶台与水槽间距过近。传统有「水火不相冲」之说；从操作安全看，油溅遇水、动线交叉也确实不利。",
+    "suggestion_template": "拉开灶台与水槽间距至 >= 0.6m，或中间插入操作台。",
+    "fix": {
+      "type": "translate",
+      "desc": "灶/槽拉开间距或插入操作台"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「建宅的次序和布局」p.460 原文 + p.462 白话提要（已核对扫描件）",
+        "key_claim": "原文：「厨灶必须居左位，不宜安在白虎方」——灶位是宅内形重点审查对象；本条取其几何可判定部分（水火间距）",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "（美）阿尔文·R·蒂利《人体工程学图解——设计中的人体因素》，朱涛译，中国建筑工业出版社 1998.7，ISBN 7-112-03474-4，「居住空间」章（厨房/卫生间平面布置，约 p.31-32）【该版具体页码待补】",
+        "key_claim": "厨房工作三角中清洗区与烹饪区需保持操作间隔，避免动线交叉",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-KIT-002": {
+    "id": "FS-KIT-002",
+    "name": "灶台背门",
+    "category": "kitchen",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "dist(stove wall segment edge, any door segment on same wall) < 0.9 and door on same side as stove",
+      "params": {
+        "dist_min": 0.9
+      }
+    },
+    "violation_text": "灶台紧邻门侧，背后有人走动。传统忌灶后无靠/临门；对应安全与操作干扰。",
+    "suggestion_template": "灶台移离门侧 >= 0.9m。",
+    "fix": {
+      "type": "translate",
+      "desc": "灶台沿台面移离门侧"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「火唵说：论厨房的吉凶方位」p.467 + 「建宅的次序和布局」p.460（已核对扫描件）",
+        "key_claim": "灶位宜有依托、方位有忌（原文「厨灶必须居左位，不宜安在白虎方」），灶后临门属传统灶忌的几何可判定变体",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-KIT-003": {
+    "id": "FS-KIT-003",
+    "name": "灶台正对厨房门",
+    "category": "kitchen",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "low",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "kitchen door center normal cone(+/- ANGLE_DOOR_FAN) hits stove, dist < 3.0, los == true",
+      "params": {
+        "half_angle": "ANGLE_DOOR_FAN",
+        "dist_max": 3.0
+      }
+    },
+    "violation_text": "厨房门视线直对灶台，为「开门见灶」的室内变体（内门、暴露度较低故降级）。",
+    "suggestion_template": "调整灶台或门向错开。",
+    "fix": {
+      "type": "rotate_translate",
+      "desc": "灶台移出视线锥"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "《阳宅三要》（清·赵九峰）——通行归于该书【原书卷次页码待核】",
+        "key_claim": "「开门见灶，钱财多耗」的室内变体：对象为内门、视线暴露度较低，severity 降级",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-LIV-001": {
+    "id": "FS-LIV-001",
+    "name": "沙发背后有靠",
+    "category": "living",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "medium",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "dist(sofa back long edge, nearest solid_wall) <= GAP_SOFA_WALL else violation",
+      "params": {
+        "gap_max": "GAP_SOFA_WALL"
+      }
+    },
+    "violation_text": "沙发背后无实墙依靠。传统称「背后有靠」；环境心理学上背后无遮挡的座位安全感较低。",
+    "suggestion_template": "沙发移靠实墙，或背后加矮柜/书架作为「人造靠山」。",
+    "fix": {
+      "type": "rotate_translate",
+      "desc": "沙发靠墙或背后生成矮柜"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "王其亨等《风水理论研究》（第2版），天津大学出版社 2005，ISBN 978-7-5618-1008-8，徐苏斌《风水说中的心理场因素》p.129（已核对原文首页扫描件）",
+        "key_claim": "风水说包含大量视知觉与心理场因素：主从有别、有依托的布局符合安定感需求——直接支撑「背后有靠」的现代解释",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "《图解阳宅十书》（明）王君荣原著，许颐平主编，程子和点校，华龄出版社 2010 年第2版，ISBN 978-7-80178-669-2，下卷第八章「宅内形吉凶宜忌」p.458",
+        "key_claim": "居所形体宜有依托忌悬空，座卧之处靠实墙为通则",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  },
+  "FS-LIV-002": {
+    "id": "FS-LIV-002",
+    "name": "沙发正对大门",
+    "category": "living",
+    "layer": "L1",
+    "dual_flag": null,
+    "severity": "low",
+    "default_on": true,
+    "rule_version": "v1.0",
+    "check": {
+      "type": "geometry",
+      "pseudocode": "angle(sofa heading, line(sofa.center, entry.center)) < ANGLE_ALIGNED and dist < 4.0",
+      "params": {
+        "angle_tol": "ANGLE_ALIGNED",
+        "dist_max": 4.0
+      }
+    },
+    "violation_text": "沙发正对大门，入户视线与气流直冲座位区。传统忌大门直冲座位；对应隐私与干扰。",
+    "suggestion_template": "沙发朝向偏转 >= 30 度或错位摆放。",
+    "fix": {
+      "type": "rotate",
+      "desc": "沙发偏转或错位"
+    },
+    "source": [
+      {
+        "type": "book",
+        "ref": "通行形法禁忌：座位忌大门直冲【图解版页码待补，访谈可佐证】",
+        "key_claim": "大门直冲座位为通行禁忌；FS-LIV-001/002 的 severity 依据访谈定",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      },
+      {
+        "type": "book",
+        "ref": "增田奏《住宅设计解剖书》（第2版），赵可译，南海出版公司 2018.9，ISBN 978-7-5442-9307-5，「客厅：坐着的房间」章 p.28【页码据目录】",
+        "key_claim": "客厅座席布局需考虑入户视线与动线干扰",
+        "collected_by": "艺云",
+        "date": "2026-10-19"
+      }
+    ]
+  }
+}

@@ -148,7 +148,7 @@ class AiArrangerTest {
 
         assertEquals(2, resolved.accepted.size)
         assertEquals(1, resolved.skipped.size)
-        assertTrue(resolved.skipped.single().contains("not in the model library"))
+        assertTrue(resolved.skipped.single().contains("不在模型库"))
         assertEquals(1, resolved.adjusted.size)
         assertTrue(resolved.adjusted.single().contains("mid-century-sofa"))
 
@@ -184,7 +184,7 @@ class AiArrangerTest {
 
         assertEquals(1, resolved.accepted.size)
         assertEquals(1, resolved.skipped.size)
-        assertTrue(resolved.skipped.single().contains("no free space"))
+        assertTrue(resolved.skipped.single().contains("没有足够空间"))
     }
 
     @Test
@@ -242,8 +242,8 @@ class AiArrangerTest {
         assertEquals(1, resolved.resolved.size)
         assertEquals("red-brick-wall", resolved.resolved[SurfaceSlot.WALL]?.displayName)
         assertEquals(2, resolved.skipped.size)
-        assertTrue(resolved.skipped.any { it.contains("meant for wall") })
-        assertTrue(resolved.skipped.any { it.contains("unknown texture") })
+        assertTrue(resolved.skipped.any { it.contains("适用于") })
+        assertTrue(resolved.skipped.any { it.contains("未知贴图") })
     }
 
     @Test
@@ -323,14 +323,14 @@ class AiArrangerTest {
             )
 
         // The preprompt teaches vocabulary, semantics, style rules and the details schema.
-        assertTrue(system.contains("next to / beside"))
+        assertTrue(system.contains("next to/beside"))
         assertTrue(system.contains("around X"))
         assertTrue(system.contains("bedroom"))
         assertTrue(system.contains("bathroom"))
         assertTrue(system.contains("modern"))
         assertTrue(system.contains("room_types"))
         assertTrue(system.contains("style_assessment"))
-        assertTrue(system.contains("style.nordic"))
+        assertTrue(system.contains("nordic"))
         assertTrue(system.contains("\"placements\""))
 
         // The user message carries the full structured room descriptor.

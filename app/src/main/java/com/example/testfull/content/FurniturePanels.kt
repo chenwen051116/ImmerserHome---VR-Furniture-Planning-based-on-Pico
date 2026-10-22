@@ -45,7 +45,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.testfull.BuildConfig
 import com.example.testfull.R
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
@@ -58,29 +57,17 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import java.io.File
 import com.pico.spatial.ui.platform.Material
 
-private const val MAX_LISTED_MODELS = 8
-
-/**
- * AI models offered in the Arrange panel's model selector. Read from BuildConfig.AI_API_MODELS
- * (a comma-separated list set in local.properties via ai.api.models) so the user can edit the
- * list without code changes when the relay adds or removes a model. The label is the model id
- * with the "gpt-" prefix stripped for a shorter chip.
- */
-private val AI_MODEL_OPTIONS: List<Pair<String, String>> =
-    BuildConfig.AI_API_MODELS
-        .split(',')
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .map { id -> id to id.removePrefix("gpt-") }
+/** Max chips per row in the provider selector — 3 per row, 2 rows for 6 providers. */
+private const val AI_PROVIDER_CHIPS_PER_ROW = 3
 
 /** Max chips per row in the model selector — keeps chips readable in VR. */
-private const val AI_MODEL_CHIPS_PER_ROW = 4
+private const val AI_MODEL_CHIPS_PER_ROW = 2
 
 // Figma "AI Diagnosis Page--Reference" design tokens (accent switched to grey).
 private val AiAccent = Color(0xFF7C7C7C) // grey accent
 private val AiAccentDisabled = Color(0x337C7C7C)
 private val AiCardBg = Color(0xCCFFF6E6) // cream-white card surface
-private val AiHint = Color(0x995A4632) // warm grey-brown muted text
+internal val AiHint = Color(0x995A4632) // warm grey-brown muted text
 private val AiGlassFill = Color(0x3DFFFFFF) // frosted glass pill fill
 private val AiGlassBorder = Color(0x33FFFFFF) // 1px semi-transparent border
 
@@ -94,7 +81,7 @@ private val FurPreviewGradientEnd = Color(0xFFF6AD88) // peach (Figma G85 gradie
 private val FurAlertBg = Color(0xFFF6BFA9) // warm peach alert bar (Figma spec)
 
 /** Derives a furniture category from the model file name via keyword matching. */
-private fun categorizeModel(name: String): String {
+internal fun categorizeModel(name: String): String {
     val lower = name.lowercase()
     return when {
         "sofa" in lower || "couch" in lower -> "Sofa"
@@ -107,6 +94,21 @@ private fun categorizeModel(name: String): String {
         "plant" in lower || "flower" in lower -> "Plant"
         else -> "Other"
     }
+}
+
+/** Display-language label for a furniture category key. Keys themselves stay untranslated
+ *  (they drive drawable/color/sidecar/AI lookups); this only affects Text() shown to users. */
+private fun categoryDisplayName(key: String): String = when (key) {
+    "Sofa" -> "沙发"
+    "Chair" -> "椅子"
+    "Table" -> "桌子"
+    "Bed" -> "床"
+    "Storage" -> "收纳柜"
+    "Lighting" -> "灯具"
+    "Rug" -> "地毯"
+    "Plant" -> "绿植"
+    "Other" -> "其他"
+    else -> key
 }
 
 /** Frosted-glass pill chip with selected state, for furniture category tabs. Figma radius 4.63dp. */
@@ -228,7 +230,7 @@ private fun formatFileSize(bytes: Long): String =
     }
 
 @Composable
-private fun PanelFrame(
+internal fun PanelFrame(
     width: androidx.compose.ui.unit.Dp,
     height: androidx.compose.ui.unit.Dp,
     debugTint: Color? = null,
@@ -288,6 +290,7 @@ private fun PanelHint(text: String) {
 internal fun UiLauncherPanel(
     uiOpen: Boolean,
     onToggle: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(
         modifier =
@@ -300,11 +303,13 @@ internal fun UiLauncherPanel(
     ) {
         Image(
             painter = painterResource(R.drawable.ui_logo),
-            contentDescription = if (uiOpen) "Close interface" else "Open interface",
+            contentDescription = if (uiOpen) "关闭界面" else "打开界面",
             modifier = Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)),
         )
         Spacer(Modifier.height(8.dp))
-        PanelHint(if (uiOpen) "Tap to fold the interface" else "Tap to open the interface")
+        PanelHint(if (uiOpen) "点击收起界面" else "点击展开界面")
+        Spacer(Modifier.height(8.dp))
+        AiActionButton(text = "⚙ 设置", enabled = true, onClick = onOpenSettings)
     }
 }
 
@@ -349,14 +354,14 @@ internal fun FurnitureLibraryPanel(
 
     PanelFrame(width = 420.dp, height = 550.dp) {
         Text(
-            text = "Furniture Library",
+            text = "家具库",
             style = PicoTheme.typography.displaySmall,
             fontSize = 21.sp,
             color = Color.White,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Push .glb files to the app's files/models folder, then scan.",
+            text = "将 .glb 文件放入应用的 files/models 文件夹后扫描",
             style = PicoTheme.typography.titleMedium,
             fontSize = 13.sp,
             color = FurHint,
@@ -369,9 +374,9 @@ internal fun FurnitureLibraryPanel(
         ) {
             Text(
                 if (availableModels.isEmpty()) {
-                    "Scan models folder"
+                    "扫描模型文件夹"
                 } else {
-                    "Rescan (${availableModels.size} found)"
+                    "重新扫描（已找到 ${availableModels.size} 个）"
                 }
             )
         }
@@ -379,7 +384,7 @@ internal fun FurnitureLibraryPanel(
         if (availableModels.isEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "No models found yet. Push .glb files and scan.",
+                text = "暂无模型，请先放入 .glb 文件再扫描",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 13.sp,
                 color = FurHint,
@@ -387,7 +392,7 @@ internal fun FurnitureLibraryPanel(
         } else {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Categories",
+                text = "分类",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 14.sp,
                 color = FurCardTitle,
@@ -396,7 +401,7 @@ internal fun FurnitureLibraryPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.forEach { cat ->
                     CategoryChip(
-                        text = cat,
+                        text = categoryDisplayName(cat),
                         selected = cat == activeCategory,
                         onClick = { selectedCategory = cat },
                     )
@@ -458,7 +463,7 @@ internal fun FurnitureLibraryPanel(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${formatFileSize(currentModel.file.length())} · $activeCategory",
+                            text = "${formatFileSize(currentModel.file.length())} · ${categoryDisplayName(activeCategory ?: "Other")}",
                             style = PicoTheme.typography.titleMedium,
                             fontSize = 13.sp,
                             color = FurPrimaryText,
@@ -517,7 +522,7 @@ internal fun FurnitureLibraryPanel(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        text = "Select furniture, then drag it to the left space.",
+                        text = "选择家具后，拖到左侧空间摆放",
                         style = PicoTheme.typography.titleMedium,
                         fontSize = 13.sp,
                         color = FurPrimaryText,
@@ -532,14 +537,14 @@ internal fun FurnitureLibraryPanel(
                     size = ButtonDefaults.Small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Confirm selection")
+                    Text("确认选择")
                 }
             }
 
             if (selectedModelName != null) {
                 Spacer(Modifier.height(8.dp))
                 DimensionField(
-                    label = "Model scale",
+                    label = "模型大小",
                     value = modelScale * 100f,
                     step = 25f,
                     range = 5f..500f,
@@ -554,7 +559,7 @@ internal fun FurnitureLibraryPanel(
                     size = ButtonDefaults.Small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Clear placed ($placedCount)")
+                    Text("清空已摆放（$placedCount 个）")
                 }
             }
         }
@@ -648,10 +653,12 @@ internal fun PlacementHudPanel(
     onClearPlaced: () -> Unit,
     onRotationChange: (Float) -> Unit,
     onUndo: () -> Unit,
+    ghostHidden: Boolean,
+    onResumeGhost: () -> Unit,
 ) {
     PanelFrame(width = 340.dp, height = 460.dp, transparent = true) {
         Text(
-            text = selectedModelName ?: "Place Furniture",
+            text = selectedModelName ?: "摆放家具",
             style = PicoTheme.typography.displaySmall,
             fontSize = 20.sp,
             color = FurCardTitle,
@@ -666,7 +673,7 @@ internal fun PlacementHudPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Rotation",
+                    text = "旋转",
                     style = PicoTheme.typography.titleMedium,
                     fontSize = 13.sp,
                     color = FurHint,
@@ -684,14 +691,22 @@ internal fun PlacementHudPanel(
             )
             Spacer(Modifier.height(10.dp))
 
+            // When the ghost was auto-hidden after a drop, offer a resume button and
+            // disable the drop action until the preview is back.
+            if (ghostHidden) {
+                PanelHint("预览已收起")
+                AiActionButton(text = "继续放置", enabled = true, onClick = onResumeGhost)
+                Spacer(Modifier.height(4.dp))
+            }
+
             // Drop — the primary action, full width.
             Button(
                 onClick = onDropNow,
-                enabled = placementActive && roomAvailable,
+                enabled = placementActive && roomAvailable && !ghostHidden,
                 size = ButtonDefaults.Max,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Drop here")
+                Text("放到这里")
             }
             Spacer(Modifier.height(8.dp))
 
@@ -703,7 +718,7 @@ internal fun PlacementHudPanel(
                     size = ButtonDefaults.Small,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Undo")
+                    Text("撤销")
                 }
                 Button(
                     onClick = onClearPlaced,
@@ -711,7 +726,7 @@ internal fun PlacementHudPanel(
                     size = ButtonDefaults.Small,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Delete all")
+                    Text("全部删除")
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -722,18 +737,17 @@ internal fun PlacementHudPanel(
                 size = ButtonDefaults.Small,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Done ($placedCount placed)")
+                Text("完成（已摆放 $placedCount 个）")
             }
             Spacer(Modifier.height(8.dp))
             PanelHint(aimStatus)
             Spacer(Modifier.height(6.dp))
             PanelHint(
-                "Aim with the controller or your view. Use rotation to face the furniture " +
-                    "the right way. Red ghost = no free space.",
+                "用手柄或视线瞄准，用旋转调整朝向；红色虚影表示该位置放不下",
             )
         } else {
             Spacer(Modifier.height(6.dp))
-            PanelHint("Select furniture from the library to start placing.")
+            PanelHint("请先从家具库选择家具")
         }
     }
 }
@@ -749,68 +763,108 @@ internal fun AiArrangePanel(
     planMode: Boolean,
     iterateMode: Boolean,
     aiModel: String,
+    aiProviderId: String,
+    aiProviders: List<Pair<String, String>>,
+    aiProviderModels: List<String>,
+    aiKeyMissing: Boolean,
     onAdvancedThinkingChange: (Boolean) -> Unit,
     onPlanModeChange: (Boolean) -> Unit,
     onIterateModeChange: (Boolean) -> Unit,
     onAiPromptChange: (String) -> Unit,
     onAiModelChange: (String) -> Unit,
+    onAiProviderChange: (String) -> Unit,
     onArrangeWithAi: () -> Unit,
+    onOpenFengshui: () -> Unit,
     onResetRoom: () -> Unit,
 ) {
-    PanelFrame(width = 420.dp, height = 620.dp) {
+    PanelFrame(width = 420.dp, height = 700.dp) {
         Text(
-            text = "AI Arrange",
+            text = "AI 帮我选",
             style = PicoTheme.typography.displaySmall,
             fontSize = 21.sp,
             color = Color.White,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text =
-                "Describe the layout — the AI picks library models and places them with physics, " +
-                    "replacing the furniture currently in the room.",
+            text = "描述想要的布局，AI 从模型库选家具并物理摆放",
             style = PicoTheme.typography.titleMedium,
             fontSize = 13.sp,
             color = AiHint,
         )
         Spacer(Modifier.height(8.dp))
-        // Model selector: lets the user pick a faster/smarter model at runtime. The list comes
-        // from BuildConfig.AI_API_MODELS (top 8 OpenAI performance models by BenchLM score).
-        // Chips wrap into rows of AI_MODEL_CHIPS_PER_ROW so 8 models fit in 2 rows in VR.
+        // Provider selector: two-level picker — first pick a provider, then its models.
         Text(
-            text = "Model (top 8 by benchmark)",
+            text = "供应商",
             style = PicoTheme.typography.titleMedium,
             fontSize = 12.sp,
             color = AiHint,
         )
         Spacer(Modifier.height(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AI_MODEL_OPTIONS.chunked(AI_MODEL_CHIPS_PER_ROW).forEach { rowModels ->
+            aiProviders.chunked(AI_PROVIDER_CHIPS_PER_ROW).forEach { rowProviders ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    rowModels.forEach { (id, label) ->
+                    rowProviders.forEach { (id, displayName) ->
                         AiToggleChip(
-                            text = label,
-                            active = aiModel == id,
+                            text = displayName,
+                            active = aiProviderId == id,
                             enabled = roomAvailable && !aiBusy,
-                            onClick = { onAiModelChange(id) },
+                            onClick = { onAiProviderChange(id) },
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    // Pad the last row so its chips don't stretch wider than the rows above.
-                    repeat(AI_MODEL_CHIPS_PER_ROW - rowModels.size) {
+                    repeat(AI_PROVIDER_CHIPS_PER_ROW - rowProviders.size) {
                         Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
+        // Model selector: chips come from the selected provider's model list.
+        Text(
+            text = "模型",
+            style = PicoTheme.typography.titleMedium,
+            fontSize = 12.sp,
+            color = AiHint,
+        )
+        Spacer(Modifier.height(4.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            aiProviderModels.chunked(AI_MODEL_CHIPS_PER_ROW).forEach { rowModels ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    rowModels.forEach { id ->
+                        AiToggleChip(
+                            text = id,
+                            active = aiModel == id,
+                            enabled = roomAvailable && !aiBusy,
+                            onClick = { onAiModelChange(id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(AI_MODEL_CHIPS_PER_ROW - rowModels.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        if (aiKeyMissing) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "未配置 API 密钥，点击布置会提示",
+                style = PicoTheme.typography.titleMedium,
+                fontSize = 11.sp,
+                color = AiHint,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         TextField(
             value = aiPrompt,
             onValueChange = onAiPromptChange,
-            placeholder = { Text("e.g. cozy living room for movie night", fontSize = 13.sp) },
+            placeholder = { Text("例如：温馨的观影客厅", fontSize = 13.sp) },
             singleLine = false,
             minLines = 2,
             enabled = roomAvailable && !aiBusy,
@@ -818,29 +872,27 @@ internal fun AiArrangePanel(
         )
         Spacer(Modifier.height(6.dp))
         // Preset prompts — each fills the prompt box with a tested starting point.
-        // Arranged in 2 rows of 3; the first row covers social/living functions,
-        // the second covers work/rest/studio functions.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiChip("Cozy", roomAvailable && !aiBusy) {
-                onAiPromptChange("Cozy living room for movie night")
+            AiChip("温馨观影", roomAvailable && !aiBusy) {
+                onAiPromptChange("温馨的观影客厅，有沙发、茶几和地毯")
             }
-            AiChip("Dining", roomAvailable && !aiBusy) {
-                onAiPromptChange("Dining setup for two")
+            AiChip("双人晚餐", roomAvailable && !aiBusy) {
+                onAiPromptChange("双人晚餐布置，餐桌配两把椅子")
             }
-            AiChip("Lounge", roomAvailable && !aiBusy) {
-                onAiPromptChange("Modern lounge with sofa, coffee table, accent chairs and rug")
+            AiChip("现代客厅", roomAvailable && !aiBusy) {
+                onAiPromptChange("现代客厅，沙发、茶几、单椅和地毯")
             }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiChip("Bedroom", roomAvailable && !aiBusy) {
-                onAiPromptChange("Study bedroom with a bed, a cabinet and a desk")
+            AiChip("学习卧室", roomAvailable && !aiBusy) {
+                onAiPromptChange("学习卧室，床、衣柜和书桌")
             }
-            AiChip("Office", roomAvailable && !aiBusy) {
-                onAiPromptChange("Home office with desk, chair, bookshelf and storage cabinet")
+            AiChip("家庭办公", roomAvailable && !aiBusy) {
+                onAiPromptChange("家庭办公，书桌、椅子、书架和收纳柜")
             }
-            AiChip("Studio", roomAvailable && !aiBusy) {
-                onAiPromptChange("Studio apartment with sleeping area, work desk, and lounge corner")
+            AiChip("单间公寓", roomAvailable && !aiBusy) {
+                onAiPromptChange("单间公寓，含睡眠区、工作区和休息角")
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -851,14 +903,14 @@ internal fun AiArrangePanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AiToggleChip(
-                text = "Advanced Thinking",
+                text = "深度思考",
                 active = advancedThinking,
                 enabled = roomAvailable && !aiBusy,
                 onClick = { onAdvancedThinkingChange(!advancedThinking) },
                 modifier = Modifier.weight(1f),
             )
             AiToggleChip(
-                text = "Plan Mode",
+                text = "方案模式",
                 active = planMode,
                 enabled = roomAvailable && !aiBusy,
                 onClick = { onPlanModeChange(!planMode) },
@@ -873,7 +925,7 @@ internal fun AiArrangePanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AiToggleChip(
-                text = "Iterate (self-improve)",
+                text = "迭代优化",
                 active = iterateMode,
                 enabled = roomAvailable && !aiBusy && !planMode,
                 onClick = { onIterateModeChange(!iterateMode) },
@@ -883,7 +935,7 @@ internal fun AiArrangePanel(
         if (advancedThinking) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Advanced: fengshui/国学 config prepended to the AI prompt.",
+                text = "深度思考：会在提示词前附加风水配置",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 11.sp,
                 color = AiHint,
@@ -892,7 +944,7 @@ internal fun AiArrangePanel(
         if (planMode) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Plan: AI gives suggestions only, no furniture is placed.",
+                text = "方案模式：AI 只给建议，不摆放家具",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 11.sp,
                 color = AiHint,
@@ -901,7 +953,7 @@ internal fun AiArrangePanel(
         if (iterateMode) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Iterate: after placing, AI re-evaluates the room and revises up to 3× until satisfied.",
+                text = "迭代优化：摆放后 AI 重新评估房间，最多修改 3 次直到满意",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 11.sp,
                 color = AiHint,
@@ -911,16 +963,23 @@ internal fun AiArrangePanel(
         AiActionButton(
             text =
                 if (aiBusy) {
-                    "AI arranging…"
+                    "AI 布置中…"
                 } else if (planMode) {
-                    "Ask AI for suggestions"
+                    "获取 AI 建议"
                 } else if (iterateMode) {
-                    "Arrange with AI (iterate)"
+                    "AI 布置（迭代优化）"
                 } else {
-                    "Arrange with AI"
+                    "AI 布置"
                 },
             enabled = roomAvailable && !aiBusy && aiPrompt.isNotBlank(),
             onClick = onArrangeWithAi,
+        )
+        Spacer(Modifier.height(6.dp))
+        // 风水诊断（P6）：基于当前活场景（户型 + 已摆家具）做实时违规判定。
+        AiActionButton(
+            text = "风水诊断",
+            enabled = roomAvailable,
+            onClick = onOpenFengshui,
         )
         if (aiStatus.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -933,7 +992,7 @@ internal fun AiArrangePanel(
         }
         Spacer(Modifier.height(10.dp))
         AiActionButton(
-            text = "Reset room",
+            text = "重置房间",
             enabled = roomAvailable && !aiBusy,
             onClick = onResetRoom,
         )
@@ -985,14 +1044,14 @@ internal fun TexturesCard(
     ) {
         Column {
             Text(
-                text = "Textures",
+                text = "材质贴图",
                 style = PicoTheme.typography.displaySmall,
                 fontSize = 19.sp,
                 color = Color(0xFF3C2015),
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Reskin room surfaces. Applying rebuilds the room and clears placed furniture.",
+                text = "更换房间表面材质，应用后会重建房间并清空已摆放家具",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 13.sp,
                 color = AiHint,
@@ -1000,7 +1059,7 @@ internal fun TexturesCard(
             if (availableTextures.isEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "No textures found — push .png/.jpg files to the models folder, then scan.",
+                    text = "未找到贴图，请将 .png/.jpg 放入 models 文件夹后扫描",
                     style = PicoTheme.typography.titleMedium,
                     fontSize = 13.sp,
                     color = AiHint,
@@ -1021,7 +1080,7 @@ internal fun TexturesCard(
             }
             Spacer(Modifier.height(8.dp))
             AiActionButton(
-                text = "Apply textures (rebuild)",
+                text = "应用贴图（重建房间）",
                 enabled = roomAvailable && availableTextures.isNotEmpty(),
                 onClick = onApplyTextures,
             )
@@ -1035,7 +1094,7 @@ internal fun TexturesCard(
  * via [onClick] (the parent decides whether to set true or false).
  */
 @Composable
-private fun AiToggleChip(
+internal fun AiToggleChip(
     text: String,
     active: Boolean,
     enabled: Boolean,
@@ -1069,7 +1128,7 @@ private fun AiToggleChip(
 
 /** Grey accent action button for primary AI panel actions. */
 @Composable
-private fun AiActionButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun AiActionButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier =
             Modifier

@@ -70,6 +70,14 @@ android {
         buildConfig = true
     }
 
+    // Unit tests run against plain JUnit without an Android runtime: calls into
+    // android.util.Log (e.g. AiArranger.parseAiLayout) would throw
+    // "Method ... not mocked". Returning default values keeps the JVM tests runnable;
+    // log output is a device-only concern anyway.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
 }
 
 dependencies {

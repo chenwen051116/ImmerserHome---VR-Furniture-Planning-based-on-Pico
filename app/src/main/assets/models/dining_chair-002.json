@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "id": "dining_chair-002",
+    "name": "美式餐椅",
+    "description": "美式餐椅；由混元V3.1图生3D，统一缩放并居中。",
+    "status": "draft"
+  },
+  "classification": {
+    "category": "dining_chair",
+    "room_types": [
+      "dining_room"
+    ]
+  },
+  "geometry": {
+    "width_m": 0.47371533513069153,
+    "height_m": 0.9064732789993286,
+    "depth_m": 0.5456639528274536
+  },
+  "coordinate_system": {
+    "unit": "m",
+    "up_axis": "+Y",
+    "forward_axis": "+Z",
+    "origin_rule": "center"
+  },
+  "style_assessment": {
+    "score_scale": "0_to_1",
+    "tags": [
+      "style.american"
+    ],
+    "scores": {
+      "american": {
+        "score": 0.85,
+        "score_origin": "human_input"
+      },
+      "industrial": {
+        "score": 0.3,
+        "score_origin": "human_input"
+      }
+    }
+  },
+  "placement": {
+    "support_surface": "floor",
+    "against_wall": false
+  }
+}

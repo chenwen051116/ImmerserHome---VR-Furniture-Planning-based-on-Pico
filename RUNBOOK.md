@@ -75,6 +75,32 @@ cp local.properties.example local.properties
 它们会在构建时注入 `BuildConfig.AI_API_BASE / AI_API_KEY / AI_API_MODEL`——**改了要重新构建**。
 想换模型：`ai.api.model=gpt-4o-mini`（快但布局质量差）或任何 relay 上的 OpenAI 兼容模型。
 
+> **⚠️ 改 local.properties 必须走 clean 构建（重要纪律）**
+>
+> `BuildConfig` 的 `String` 字段在 Kotlin 编译期会被**内联**到引用处的字节码里（不是运行时读取）。
+> 如果只改 `local.properties` 后跑 `./gradlew.bat assembleDebug`，Gradle 会重新生成 `BuildConfig.java`
+> （新值进入了 `classes4.dex` 里的 BuildConfig.class），但因为没有任何 `.kt` 源文件变动，
+> `compileDebugKotlin` 任务 `UP-TO-DATE`，`AiProvider.kt` / `FurniturePanels.kt` 等引用点
+> **不会被重编译**——它们的 `classes3.dex` 字节码里仍然内联着旧值（旧密钥、旧模型列表）。
+> 表现：装机后运行时拿到旧 `AI_API_MODEL`、旧 `AI_API_MODELS`、旧 `AI_API_KEY`，新配置不生效。
+>
+> **正确做法（二选一）**：
+> - **方案 A（推荐，慢但可靠）**：`./gradlew.bat clean assembleDebug`。`clean` 强制全量重编译，
+>   所有引用 `BuildConfig.AI_API_*` 的 `.kt` 文件都会被重新编译，新值进入所有 `classes*.dex`。
+>   构建耗时比增量长很多，给足 10 分钟超时。
+> - **方案 B（快，需手动维护）**：只跑 `assembleDebug` 之前，先 `touch` 一下这两个文件
+>   （它们是仅有的 `BuildConfig.AI_API_*` 内联点）：
+>   ```bash
+>   touch app/src/main/java/com/example/testfull/content/AiProvider.kt
+>   touch app/src/main/java/com/example/testfull/content/FurniturePanels.kt
+>   ```
+>   这样 `compileDebugKotlin` 会重编译这两个文件，新 BuildConfig 值进入 `classes3.dex`。
+>   如果未来又新增了引用 `BuildConfig.AI_API_*` 的 `.kt` 文件，必须把新文件也加进 `touch` 列表。
+>
+> **验证标准**：构建日志里 `compileDebugKotlin` 必须是真实执行（带 `> Task :app:compileDebugKotlin`
+> 而非 `> Task :app:compileDebugKotlin UP-TO-DATE`）；装机后状态文案与芯片显示的模型名应等于
+> `local.properties` 里的 `ai.api.model`，而非 BuildConfig 默认值。
+
 ---
 
 ## 3. 构建、安装、启动
@@ -209,8 +235,9 @@ python tools/seed-bounds-cache.py --models-dir models --package com.example.test
 
 `app/src/main/java/com/example/testfull/`:
 
-- `content/HomeStage.kt` — 总装配。状态（plan/模型/纹理/AI)、四个面板的挂点与位置、摆放 HUD 的跟随
-  （150ms 限频 + 抖动死区 + 远距离瞬移，防 ANR)、房间重建流程、AI 编排 `runAiArrange`、调试钩子。
+- `content/HomeStage.kt` — 总装配。状态（plan/模型/纹理/AI)、四个面板的挂点与位置、固定悬浮窗
+  锚定（UI 打开/摆放开始时各吸附一次，之后不再跟随，防整面重绘卡顿）、房间重建流程、AI 编排
+  `runAiArrange`、调试钩子。
 - `content/FloorPlanDesigner.kt` — **平面图编辑器面板**（墙/门/窗绘制、属性 Inspector、环境切换、虚拟行走）。
 - `content/FurniturePanels.kt` — 另外三个面板：FurnitureLibrary（选模型/缩放/清空）、PlacementHud（跟随
   视线的摆放 HUD)、AiArrange(prompt/预设/纹理槽）。PanelFrame 统一外壳。
@@ -240,7 +267,10 @@ python tools/seed-bounds-cache.py --models-dir models --package com.example.test
 3. 每个掉落物必须**独立 ShapeResource/材质**，共享句柄会被 SDK 提前关闭（"not shape resource id: 0")。
 4. SDK 会随实体销毁关闭其材质 —— **不要把材质缓存了复用到别的实体**(ghost 材质必须每次新建）。
 5. `ModelComponent.materials` getter 每次都回 native 拉取 —— 一次取值用到底，别在循环里反复读（ANR)。
-6. 面板表面每次 Transform 变更都整面重绘 —— HUD 更新务必限频。
+6. 面板表面每次 Transform 变更都整面重绘 —— **任何持续跟头的面板移动都会卡**。当前方案：main-panel /
+   ui-launcher / placement-hud 全是固定悬浮窗，只在 UI 打开（或摆放开始）时按当前 HMD 位姿吸附一次
+   （`HomeStage.kt` update 块里的 `placePanel` / HUD snap)，之后钉死在世界坐标。要恢复跟随必须先解决
+   重绘成本，别直接加回每 tick setPosition。
 7. user 版镜像 logcat 看不到 `Log.d`，诊断日志用 `Log.w`。
 8. `CollisionComponent` 无 per-shape 偏移，用 `ShapeResource.offsetByTranslation(center)`（中间体记得 close)。
 9. glTF 根节点变换会被 SDK 折进实体 TransformComponent;`spawnPlaced` 显式 setScale 会覆盖它。
@@ -254,8 +284,140 @@ python tools/seed-bounds-cache.py --models-dir models --package com.example.test
 - **换 AI 模型/端点/key**:`local.properties` 的 `ai.api.*` + 重新构建安装。
 - **换默认纹理**:AI Arrange 面板五个槽位循环选择 → Apply textures（会重建房间、清空家具）。
 - **调面板位置/尺寸**:`HomeStage.kt` 初始定位（room-plan/furniture-library/ai-arrange 的坐标与 yaw)
-  和 `FurniturePanels.kt` 的 `PanelFrame(width, height)`;HUD 跟随参数在同文件顶部常量区。
+  和 `FurniturePanels.kt` 的 `PanelFrame(width, height)`；悬浮窗的**锚定偏移**在 update 块的
+  `placePanel("main-panel", 0.5f, 0f, -0.2f)` / `placePanel("ui-launcher", 0.55f, 0f, -0.78f)`
+  和 placement-hud 的 snap 目标处改（前/右/上下三个分量，相对于吸附时的头部位姿）。
 - **AI 改 prompt**:`AiArranger.kt` 的 `buildArrangementMessages`；改完跑 `AiArrangerTest`。
 - **全新设备首跑顺序**:§1 环境 → §2 配置 → §3 构建安装 → `pico-cli emulator start` → §4.3 seed 缓存
   → app 里 Furniture → Scan → 开玩。
+
+---
+
+## 11. 环境修复档案（2026-10-20 基线验证，永久存档）
+
+本机（Acer，JBR 21.0.8 在 `E:\Program Files\Android\Android Studio\jbr`）基线验证时发现的
+环境问题与修复，供后续复现。**未改任何项目源码**；仅改了两个 gitignored/环境配置文件：
+
+### 11.1 local.properties 修复（构建必做，否则 SpatialPackPlugin 报 toolsRoot 不存在）
+
+```diff
+- spatial.tools.dir=C\:\\Users\\Acer\\AppData\\Local\\PICO\\sdk   # 该路径不存在
++ spatial.tools.dir=D\:\\Dev\\PICO\\sdk                            # 含 0.13\ editor + emulator
 ```
+PICO Spatial Tools 实装在 `D:\Dev\PICO\sdk`（下有 `0.13\`、`6.1\`、`licenses\`）。
+构建用 JBR：`$env:JAVA_HOME="E:\Program Files\Android\Android Studio\jbr"`（`run.sh` 里写死的
+`E:\7.25\jdk17` 在本机不存在，构建时改用环境变量传入，**未改 run.sh**）。
+
+### 11.2 AVD config.ini 修复（`C:\Users\Acer\.pico\avd\PICO_0.13.avd\config.ini`）
+
+原 `image.sysdir.*` 与本机 sdkRoot 布局不匹配，emulator 报 `PANIC: Broken AVD system path` /
+`No initial system image`。备份为 `config.ini.bak-20261020`（pristine 原始）后，**仅改 image.sysdir 两行**：
+
+```diff
+- image.sysdir.0=system-images
+- image.sysdir.1=0.13\emulator\system-images\system-images\
++ image.sysdir.0=system-images/system-images
++ image.sysdir.1=system-images/system-images
+```
+改成 sdkRoot 无关的通用相对路径，对 `D:\Dev\PICO\sdk\0.13\emulator` 与
+`D:\Dev\PICO\sdk\6.1\emulator` 都解析到 `<sdkRoot>\system-images\system-images\`（kernel-ranchu/ramdisk 所在）。
+
+### 11.3 模拟器启动命令行（三种组合，均卡在 GPU 渲染初始化）
+
+环境变量基线：`ANDROID_AVD_HOME=C:\Users\Acer\.pico\avd`，`PICO_HOME=C:\Users\Acer\.pico`。
+GPU = NVIDIA RTX 3050 Ti Laptop（10de:25a0）。三连试：
+
+```powershell
+# 组合 A：6.1 引擎（emulator 6.1.0.0）+ 6.1 镜像（含 system.img）+ 默认 GPU
+$emu="D:\Dev\PICO\sdk\6.1\emulator\emulator.exe"
+$env:ANDROID_HOME="D:\Dev\PICO\sdk\6.1\emulator"; $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
+& $emu -avd PICO_0.13
+# 结果：systemPath 找到、build.prop 读到、qemu/WHPX 起、GRPC 8554 起、skin 窗口建；
+#       崩在 OpenGLES 初始化：cannot open vulkan lib ...\lib64\vulkan\vulkan-1.dll
+#       （6.1 安装的 lib64 只有 gles_angle + qt，缺 vulkan 与 gles_swiftshader）→ 0xc0000005
+
+# 组合 B：6.1 引擎 + 6.1 镜像 + -gpu swiftshader_indirect
+& $emu -avd PICO_0.13 -gpu swiftshader_indirect
+# 结果：emuglConfig_init: Invalid GPU mode 'swiftshader_indirect'... installation may be corrupt
+#       → 同样 OpenGLES emulation failed to initialize → 0xc0000005（6.1 缺 swiftshader 库）
+
+# 组合 C：0.13 引擎（emulator 0.13.0.0，lib64\gles_swiftshader 有 libEGL/libGLESv2/libGLES_CM）
+#         + 6.1 sdkRoot 镜像（补 system.img）+ -gpu swiftshader_indirect
+$emu="D:\Dev\PICO\sdk\0.13\emulator\emulator.exe"
+$env:ANDROID_HOME="D:\Dev\PICO\sdk\6.1\emulator"; $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
+& $emu -avd PICO_0.13 -gpu swiftshader_indirect
+# 结果：systemPath 找到、build.prop 读到、进入 opengles.cpp:285 android_startOpenglesRenderer
+#       打印 "GPU #1 / Model: NVIDIA RTX 3050 Ti" 后即段错误 0xc0000005（无明确错误文本）
+```
+
+### 11.4 结论与未走路线
+
+- **构建** ✓：`gradlew :app:assembleDebug` BUILD SUCCESSFUL，APK `app\build\outputs\apk\debug\app-debug.apk` 200.67 MB。
+- **模拟器** ✗：三种本地组合均在 GPU/渲染初始化崩。根因是本机两套 PICO 模拟器实装都**渲染库残缺**
+  （6.1 缺 vulkan+swiftshader；0.13 引擎在 swiftshader_indirect 下段错误），非 config/镜像问题。
+- **未走路线（待用户确认）**：`pico-cli emulator install`（PICO_HOME→`E:\pico-home`，E 盘 398GB）以
+  重装/修复模拟器 bundle 补齐渲染库；会触发下载，非零下载。pico-cli 自身也从未 `setup`
+  （PICO_HOME/`.pico-env.json` 缺失，但构建不依赖它，仅模拟器流程依赖）。
+- **运行时/三面板** 未验证（模拟器未起）。
+```
+
+---
+
+## 12. pico-cli 0.6.0 备胎线封存（2026-10-21，主线已过 P0/P2）
+
+主线模拟器（Pico_Emulator_0_13，6.1 bundle via `pico-cli emulator start`）已通过 P0/P2 验收
+（三面板渲染正常，详见 project_memory 2026-10-21 16:22 topics）。本 pico-cli 0.6.0 重装线降级
+为备胎，封存以下只读检查结论。**未执行 install/start，未改任何配置或环境变量。**
+
+### 12.1 pico-cli 0.6.0 doctor 关键字段
+
+- 版本：`pico-cli/0.6.0 (public) win32-x64 node-v24.18.0`
+- PICO_HOME：`E:\pico-home`（已 `setx` 持久化 + 当前会话同步）
+- doctor 退出码 4（PARTIAL，1 prerequisite warning）
+- **三个 C 盘路径**（storageLayout，违反 C 盘硬约束，触发停止条件）：
+  - `avdPath` = `C:\Users\Acer\.pico\avd`（当前 192.36 MB，运行后会增长）
+  - `cliDataPath` = `C:\Users\Acer\.pico\cli`（0.53 MB）
+  - `legacyEmulatorHomePath` = `C:\Users\Acer\picoAvdConfig`（0.01 MB，待迁移）
+  - 警告原文："Legacy emulator storage requires migration: `C:\Users\Acer\picoAvdConfig`. Run an explicit emulator setup, install, or start command to migrate it."
+  - 对应 E 盘 legacy 路径（未生效）：`legacyAvdPath=E:\pico-home\avd`、`legacyCliDataPath=E:\pico-home\cli`
+- **无需下载**：emulator bundle 已在 `E:\pico-home\6.1\emulator\emulator.exe`（6.1.0），`resources: []` 为空，无待下载组件清单/体积。
+- **两个 AVD 均指向 6.1 bundle**：
+  - `PICO_0.13`（displayName "PICO 0.13"，ini 在 `C:\Users\Acer\.pico\avd\PICO_0.13.ini`）
+  - `Pico_Emulator_0_13`（displayName "PICO Emulator 0.13.0"，ini 在 `C:\Users\Acer\.pico\avd\Pico_Emulator_0_13.ini`）
+  - 二者 `bundleRoot`/`emulatorPath`/`sdkRoot` 均为 `E:\pico-home\6.1\emulator`，version 6.1.0，apiLevel 36，x86_64
+- **C 盘当前余量**：14.32 GB
+
+### 12.2 E:\pico-home 6.1 bundle lib64 渲染库状态
+
+`E:\pico-home\6.1\emulator\lib64\` 存在，渲染库目录情况：
+
+| 目录 | 状态 | 说明 |
+|---|---|---|
+| `vulkan`（顶层） | **MISSING** | 无独立 vulkan 目录 |
+| `gles_swiftshader` | **FOUND（6 项，完整）** | 软件渲染所需库齐备，见下表 |
+| `gles_angle` | FOUND（6 项） | 与 gles_swiftshader 内容完全相同 |
+| `gles_mesa` | MISSING | — |
+
+`gles_swiftshader` 目录内容：
+
+| 文件 | 大小 |
+|---|---|
+| libEGL.dll | 546 KB |
+| libGLESv2.dll | 13.8 MB |
+| vulkan-1.dll | 1.44 MB |
+| vk_swiftshader.dll | 4.3 MB |
+| vk_swiftshader_icd.json | 106 B |
+| d3dcompiler_47.dll | 4.9 MB |
+
+**与 §11.3 的关键差异（重要）**：§11.3 诊断的是 `D:\Dev\PICO\sdk\6.1\emulator`（"lib64 只有
+gles_angle + qt，缺 vulkan 与 gles_swiftshader"）。本 `E:\pico-home\6.1\emulator` bundle 状态更好 ——
+`gles_swiftshader` 目录存在且含 `vulkan-1.dll` + `vk_swiftshader.dll` + `libEGL`/`libGLESv2`，
+swiftshader 软件渲染路径所需库齐备。顶层 `vulkan` 目录虽缺，但 `vulkan-1.dll` 已在 `gles_swiftshader`
+内，`-gpu swiftshader_indirect` 模式有库可用。
+
+### 12.3 备胎启用条件（仅当主线模拟器日后失效时再回来评估）
+
+届时可评估：
+1. 放行 C 盘写入（14.32 GB 余量下 AVD 迁移体积可控，当前 AVD 数据仅 192 MB）；
+2. 或排查 pico-cli 是否支持把 `avdPath`/`cliDataPath` 重定向到 `E:\pico-home\avd`（需查 pico-cli 配置/环境变量）；
+3. 本 bundle 的 gles_swiftshader 库完整 —— 与 §11.3 D:\Dev bundle 不同，swiftshader_indirect 模式有库可用，值得重试。

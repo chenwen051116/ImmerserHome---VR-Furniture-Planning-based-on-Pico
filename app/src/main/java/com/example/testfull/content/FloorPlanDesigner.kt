@@ -215,7 +215,7 @@ private fun CompactEnvironmentPanel(
                 .padding(26.dp),
     ) {
         Text(
-            text = "Environment",
+            text = "环境",
             style = PicoTheme.typography.displaySmall,
             fontSize = 25.sp,
             color = Color.White,
@@ -223,19 +223,19 @@ private fun CompactEnvironmentPanel(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             EnvironmentButton(
-                label = "Showcase",
+                label = "展示场景",
                 selected = selectedEnvironment == AppEnvironment.SHOWCASE,
                 enabled = showcaseAvailable,
                 onClick = { onEnvironmentSelected(AppEnvironment.SHOWCASE) },
             )
             EnvironmentButton(
-                label = "Generated room",
+                label = "生成的房间",
                 selected = selectedEnvironment == AppEnvironment.ROOM,
                 enabled = roomAvailable,
                 onClick = { onEnvironmentSelected(AppEnvironment.ROOM) },
             )
             GlassButton(
-                text = "Edit plan",
+                text = "编辑户型",
                 onClick = onEditPlan,
                 modifier = Modifier.width(142.dp),
             )
@@ -303,7 +303,7 @@ private fun FloorPlanDesigner(
         ) {
             Column(modifier = Modifier.width(300.dp)) {
                 Text(
-                    text = "Room Plan",
+                    text = "户型图",
                     style = PicoTheme.typography.displaySmall,
                     fontSize = 32.sp,
                     color = Color.White,
@@ -311,35 +311,35 @@ private fun FloorPlanDesigner(
                 Text(
                     text =
                         if (hasUnappliedChanges) {
-                            "Draft changed — apply to rebuild the room"
+                            "草稿已修改，应用后重建房间"
                         } else {
-                            "${plan.walls.size} walls · ${plan.openings.size} openings"
+                            "${plan.walls.size} 面墙 · ${plan.openings.size} 个门窗"
                         },
                     style = PicoTheme.typography.titleMedium,
                     fontSize = 15.sp,
                     color = Color.White,
                 )
                 Text(
-                    text = "Draw connected wall segments, then place doors and windows directly on them.",
+                    text = "依次点画相连的墙段，然后在墙上放置门窗",
                     style = PicoTheme.typography.titleMedium,
                     fontSize = 13.sp,
                     color = Color(0xCCFFFFFF),
                 )
             }
             EnvironmentButton(
-                label = "showcase",
+                label = "展示场景",
                 selected = selectedEnvironment == AppEnvironment.SHOWCASE,
                 enabled = showcaseAvailable,
                 onClick = { onEnvironmentSelected(AppEnvironment.SHOWCASE) },
             )
             EnvironmentButton(
-                label = "Room",
+                label = "房间",
                 selected = selectedEnvironment == AppEnvironment.ROOM,
                 enabled = roomAvailable,
                 onClick = { onEnvironmentSelected(AppEnvironment.ROOM) },
             )
             GlassButton(
-                text = "Hide",
+                text = "收起",
                 onClick = onCollapse,
                 modifier = Modifier.width(126.dp),
             )
@@ -349,23 +349,23 @@ private fun FloorPlanDesigner(
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(modifier = Modifier.width(590.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModeButton("Select", mode == DesignerMode.SELECT) {
+                    ModeButton("选择", mode == DesignerMode.SELECT) {
                         changeMode(DesignerMode.SELECT)
                     }
-                    ModeButton("Wall", mode == DesignerMode.WALL) {
+                    ModeButton("墙", mode == DesignerMode.WALL) {
                         changeMode(DesignerMode.WALL)
                     }
-                    ModeButton("Door", mode == DesignerMode.DOOR) {
+                    ModeButton("门", mode == DesignerMode.DOOR) {
                         changeMode(DesignerMode.DOOR)
                     }
-                    ModeButton("Window", mode == DesignerMode.WINDOW) {
+                    ModeButton("窗", mode == DesignerMode.WINDOW) {
                         changeMode(DesignerMode.WINDOW)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "View zoom",
+                        text = "视图缩放",
                         style = PicoTheme.typography.titleMedium,
                         fontSize = 14.sp,
                         color = FigPrimaryText,
@@ -381,7 +381,7 @@ private fun FloorPlanDesigner(
                         fractionDigits = 0,
                     )
                     GlassButton(
-                        text = "Fit",
+                        text = "适应",
                         onClick = {
                             canvasZoom = 1f
                             referenceBounds = plan.bounds()
@@ -390,7 +390,7 @@ private fun FloorPlanDesigner(
                         fontSize = 14.sp,
                     )
                     Text(
-                        text = "Grid 0.50 m · drag corner points · units: meters",
+                        text = "网格 0.5 米 · 可拖拽角点 · 单位：米",
                         style = PicoTheme.typography.titleMedium,
                         fontSize = 13.sp,
                         color = FigLabelMuted,
@@ -479,15 +479,15 @@ private fun FloorPlanDesigner(
                     text =
                         when (mode) {
                             DesignerMode.SELECT ->
-                                "Drag a corner point to reshape connected walls. Points snap to the nearest 0.5 m grid."
+                                "拖拽角点调整相连的墙，角点自动吸附到 0.5 米网格"
                             DesignerMode.WALL ->
                                 if (pendingWallStart == null) {
-                                    "Tap the first point, then tap each wall endpoint."
+                                    "点击第一个点，然后逐段点击墙的端点"
                                 } else {
-                                    "Tap the next endpoint. Select another tool to finish."
+                                    "点击下一个端点，切换到其他工具结束绘制"
                                 }
-                            DesignerMode.DOOR -> "Tap near a wall to insert a door."
-                            DesignerMode.WINDOW -> "Tap near a wall to insert a window."
+                            DesignerMode.DOOR -> "点击墙的附近位置插入门"
+                            DesignerMode.WINDOW -> "点击墙的附近位置插入窗"
                         },
                     style = PicoTheme.typography.titleMedium,
                     fontSize = 14.sp,
@@ -846,14 +846,14 @@ private fun Inspector(
         Text(
             text =
                 when {
-                    wall != null -> "Wall ${wall.id}"
+                    wall != null -> "墙 ${wall.id}"
                     opening != null ->
                         if (opening.type == OpeningType.DOOR) {
-                            "Door ${opening.id}"
+                            "门 ${opening.id}"
                         } else {
-                            "Window ${opening.id}"
+                            "窗 ${opening.id}"
                         }
-                    else -> "Plan"
+                    else -> "整体"
                 },
             style = PicoTheme.typography.displaySmall,
             fontSize = 21.sp,
@@ -863,7 +863,7 @@ private fun Inspector(
 
         if (wall != null) {
             DimensionField(
-                label = "Length",
+                label = "长度",
                 value = wall.length(),
                 step = 0.1f,
                 range = 0.2f..50f,
@@ -872,18 +872,18 @@ private fun Inspector(
                 },
             )
             DimensionField(
-                label = "Direction",
+                label = "方向",
                 value = wall.angleDegrees(),
                 step = 5f,
                 range = -180f..180f,
-                unit = "deg",
+                unit = "度",
                 fractionDigits = 0,
                 onChange = { value ->
                     onPlanChange(plan.updateWallGeometry(wall.id, angleDegrees = value))
                 },
             )
             DimensionField(
-                label = "Height",
+                label = "高度",
                 value = wall.height,
                 step = 0.1f,
                 range = 0.2f..20f,
@@ -899,7 +899,7 @@ private fun Inspector(
                 },
             )
             DimensionField(
-                label = "Thickness",
+                label = "厚度",
                 value = wall.thickness,
                 step = 0.01f,
                 range = 0.02f..2f,
@@ -923,7 +923,7 @@ private fun Inspector(
             val openingWall = plan.walls.firstOrNull { it.id == opening.wallId }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OpeningTypeButton(
-                    label = "Door",
+                    label = "门",
                     selected = opening.type == OpeningType.DOOR,
                     onClick = {
                         onPlanChange(
@@ -934,7 +934,7 @@ private fun Inspector(
                     },
                 )
                 OpeningTypeButton(
-                    label = "Window",
+                    label = "窗",
                     selected = opening.type == OpeningType.WINDOW,
                     onClick = {
                         onPlanChange(
@@ -946,7 +946,7 @@ private fun Inspector(
                 )
             }
             DimensionField(
-                label = "Offset from start",
+                label = "距起点偏移",
                 value = (openingWall?.length() ?: 0f) * opening.position,
                 step = 0.1f,
                 range = 0f..(openingWall?.length() ?: 0f).coerceAtLeast(0.1f),
@@ -960,7 +960,7 @@ private fun Inspector(
                 },
             )
             DimensionField(
-                label = "Width",
+                label = "宽度",
                 value = opening.width,
                 step = 0.1f,
                 range = 0.1f..(openingWall?.length() ?: 20f).coerceAtLeast(0.1f),
@@ -969,7 +969,7 @@ private fun Inspector(
                 },
             )
             DimensionField(
-                label = "Height",
+                label = "高度",
                 value = opening.height,
                 step = 0.1f,
                 range = 0.1f..(openingWall?.height ?: 20f).coerceAtLeast(0.1f),
@@ -979,7 +979,7 @@ private fun Inspector(
             )
             if (opening.type == OpeningType.WINDOW) {
                 DimensionField(
-                    label = "Sill",
+                    label = "窗台高度",
                     value = opening.sill,
                     step = 0.1f,
                     range = 0f..(openingWall?.height ?: 20f).coerceAtLeast(0.1f),
@@ -989,7 +989,7 @@ private fun Inspector(
                 )
             }
             DimensionField(
-                label = "Panel depth",
+                label = "门窗框厚度",
                 value = opening.depth,
                 step = 0.01f,
                 range = 0.01f..0.5f,
@@ -1000,21 +1000,21 @@ private fun Inspector(
             )
         } else {
             Text(
-                text = "${plan.walls.size} walls · ${plan.openings.size} openings",
+                text = "${plan.walls.size} 面墙 · ${plan.openings.size} 个门窗",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 15.sp,
                 color = FigLabelMuted,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Draw connected wall segments, then place doors and windows directly on them.",
+                text = "依次点画相连的墙段，然后在墙上放置门窗",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 14.sp,
                 color = FigLabelMuted,
             )
             Spacer(Modifier.height(8.dp))
             DimensionField(
-                label = "Whole plan scale",
+                label = "整体缩放",
                 value = plan.scale * 100f,
                 step = 10f,
                 range = 10f..500f,
@@ -1025,7 +1025,7 @@ private fun Inspector(
             if (plan.walls.isNotEmpty()) {
                 val bounds = plan.bounds()
                 DimensionField(
-                    label = "Footprint width",
+                    label = "面宽",
                     value = bounds.width,
                     step = 0.1f,
                     range = 0.2f..100f,
@@ -1034,7 +1034,7 @@ private fun Inspector(
                     },
                 )
                 DimensionField(
-                    label = "Footprint depth",
+                    label = "进深",
                     value = bounds.depth,
                     step = 0.1f,
                     range = 0.2f..100f,
@@ -1048,7 +1048,7 @@ private fun Inspector(
         Spacer(Modifier.height(12.dp))
         if (wall != null || opening != null) {
             GlassButton(
-                text = "Delete selected",
+                text = "删除所选",
                 onClick = {
                     val next =
                         if (wall != null) {
@@ -1074,13 +1074,13 @@ private fun Inspector(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassButton(
-                text = "Demo",
+                text = "示例",
                 onClick = onDemo,
                 modifier = Modifier.width(126.dp),
                 fontSize = 14.sp,
             )
             GlassButton(
-                text = "Clear",
+                text = "清空",
                 onClick = onClear,
                 modifier = Modifier.width(126.dp),
                 fontSize = 14.sp,
@@ -1098,7 +1098,7 @@ private fun Inspector(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Apply & preview room",
+                text = "应用并预览房间",
                 style = PicoTheme.typography.titleMedium,
                 fontSize = 18.sp,
                 color = Color.White,
@@ -1115,7 +1115,7 @@ internal fun DimensionField(
     step: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
-    unit: String = "m",
+    unit: String = "米",
     fractionDigits: Int = 1,
 ) {
     Column {
@@ -1247,7 +1247,21 @@ private fun FloorPlan.updateOpening(
     copy(openings = openings.map { if (it.id == id) transform(it) else it })
 
 private fun formatMeters(value: Float): String =
-    String.format(Locale.US, "%.2f m", value)
+    String.format(Locale.US, "%.2f 米", value)
+
+/**
+ * Chinese display name for a [SurfaceSlot]. The underlying [SurfaceSlot.key] ("wall"/"floor"/...)
+ * is unchanged and still drives sidecar JSON matching and AI prompt surface names; this is only
+ * used at Text() call sites so users see 墙面/地面/天花板/门/窗.
+ */
+private val SurfaceSlot.displayName: String
+    get() = when (this) {
+        SurfaceSlot.WALL -> "墙面"
+        SurfaceSlot.FLOOR -> "地面"
+        SurfaceSlot.CEILING -> "天花板"
+        SurfaceSlot.DOOR -> "门"
+        SurfaceSlot.WINDOW -> "窗"
+    }
 
 /** One texture slot row: surface label, < > cycle buttons, current selection name. */
 @Composable
@@ -1264,7 +1278,7 @@ internal fun TextureSlotRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = label,
+            text = SurfaceSlot.fromKey(label)?.displayName ?: label,
             style = PicoTheme.typography.titleMedium,
             fontSize = 14.sp,
             modifier = Modifier.width(64.dp),
@@ -1277,7 +1291,7 @@ internal fun TextureSlotRow(
             Text("<")
         }
         Text(
-            text = current ?: "Default",
+            text = current ?: "默认",
             style = PicoTheme.typography.titleMedium,
             fontSize = 13.sp,
             color = if (current == null) Color(0x99000000) else Color(0xFF000000),

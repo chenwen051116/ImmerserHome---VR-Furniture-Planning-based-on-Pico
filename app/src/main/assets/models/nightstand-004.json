@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "id": "nightstand-004",
+    "name": "北欧床头柜",
+    "description": "浅橡木色实木柜体，两抽屉，圆形小木质拉手，纤细圆锥形实木腿，小圆角，低饱和浅灰面板",
+    "status": "draft"
+  },
+  "classification": {
+    "category": "nightstand",
+    "room_types": [
+      "bedroom"
+    ]
+  },
+  "geometry": {
+    "width_m": 0.469,
+    "height_m": 0.6,
+    "depth_m": 0.411
+  },
+  "coordinate_system": {
+    "unit": "m",
+    "up_axis": "+Y",
+    "forward_axis": "+Z",
+    "origin_rule": "center"
+  },
+  "style_assessment": {
+    "score_scale": "0_to_1",
+    "tags": [
+      "style.nordic"
+    ],
+    "scores": {
+      "nordic": 0.85,
+      "modern": 0.3
+    },
+    "score_origin": "human_input"
+  },
+  "placement": {
+    "support_surface": "floor",
+    "against_wall": true
+  }
+}

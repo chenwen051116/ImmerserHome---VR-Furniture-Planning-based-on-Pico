@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "id": "tv_stand-001",
+    "name": "现代电视柜",
+    "description": "现代简约低矮电视柜，白色平板柜体双抽屉，黑色细金属腿悬浮感设计",
+    "status": "draft"
+  },
+  "classification": {
+    "category": "tv_stand",
+    "room_types": [
+      "living_room"
+    ]
+  },
+  "geometry": {
+    "width_m": 1.8,
+    "height_m": 0.557,
+    "depth_m": 0.448
+  },
+  "coordinate_system": {
+    "unit": "m",
+    "up_axis": "+Y",
+    "forward_axis": "+Z",
+    "origin_rule": "center"
+  },
+  "style_assessment": {
+    "score_scale": "0_to_1",
+    "tags": [
+      "style.modern"
+    ],
+    "scores": {
+      "modern": 0.85,
+      "industrial": 0.3
+    },
+    "score_origin": "human_input"
+  },
+  "placement": {
+    "support_surface": "floor",
+    "against_wall": true
+  }
+}

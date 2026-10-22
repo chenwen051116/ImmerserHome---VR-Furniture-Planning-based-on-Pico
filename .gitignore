@@ -15,3 +15,12 @@
 .cxx
 local.properties
 .claude
+
+# per-machine IDE state
+/.idea/deploymentTargetSelector.xml
+# AI probe scratch files
+ai_test_*.txt
+
+# local machine property backups (keep the example)
+/local.properties.*
+!/local.properties.example

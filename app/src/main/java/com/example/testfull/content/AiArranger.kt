@@ -1,7 +1,6 @@
 package com.example.testfull.content
 
 import android.util.Log
-import com.example.testfull.BuildConfig
 import com.pico.spatial.core.math.Vector3
 import java.io.File
 import java.net.HttpURLConnection
@@ -683,11 +682,11 @@ internal fun resolveAiTextures(
                     candidate.contains(query) || query.contains(candidate)
                 }
         when {
-            spec == null -> skipped += "${slot.key}/\"$name\" (unknown texture)"
+            spec == null -> skipped += "${slot.key}/\"$name\"（未知贴图）"
             spec.surfaces.isNotEmpty() && slot !in spec.surfaces ->
                 skipped +=
-                    "${slot.key}/\"$name\" (meant for " +
-                        spec.surfaces.joinToString("/") { it.key } + ")"
+                    "${slot.key}/\"$name\"（适用于 " +
+                        spec.surfaces.joinToString("/") { it.key } + "）"
             else -> resolved[slot] = spec
         }
     }
@@ -709,17 +708,13 @@ internal fun resolveCatalogModel(name: String, catalog: List<CatalogModel>): Cat
         }
 }
 
-/** Step size and travel cap for the overlap-separation nudge, in meters. */
-private const val SEPARATION_STEP_METERS = 0.05f
-private const val SEPARATION_MAX_TRAVEL_METERS = 4f
-
 /**
- * Nudges a candidate placement across the ground (XZ) until its yawed bounding box has zero
- * intersection with every already-accepted box (tolerance 0: mere contact counts as
- * separated). The push points away from the blocking box's center in small steps and the
- * result is re-clamped into the footprint every step. Returns the resolved point — the
- * original one when nothing overlaps — or null when no free spot exists within
- * [SEPARATION_MAX_TRAVEL_METERS] of travel.
+ * Spiral search: finds the nearest overlap-free spot for a candidate placement. The
+ * original point is returned as-is when it already clears every accepted box and the
+ * footprint clamp barely moved it. Otherwise the search expands in fixed 45° directions
+ * (8 per ring) from 0.1m out to 2.0m, clamping each candidate inside the footprint, and
+ * returns the first whose yawed bounding box does not intersect any accepted box. Returns
+ * null when all ~160 candidates are blocked — the caller skips the item.
  */
 internal fun separateFromBoxes(
     point: PlanPoint,
@@ -733,35 +728,46 @@ internal fun separateFromBoxes(
     margin: Float,
     rooms: List<DetectedRoom> = emptyList(),
 ): PlanPoint? {
-    var current = point
-    val maxIterations = (SEPARATION_MAX_TRAVEL_METERS / SEPARATION_STEP_METERS).toInt()
-    repeat(maxIterations) {
-        val box =
-            yawBoxFor(
-                Vector3(current.x, pivotY, current.z),
-                yawDegrees,
-                scale,
-                center,
-                halfExtents,
-            )
-        val blocker = others.firstOrNull { yawBoxesOverlap(box, it, 0f) } ?: return current
-        var dirX = current.x - blocker.centerX
-        var dirZ = current.z - blocker.centerZ
-        val length = hypot(dirX.toDouble(), dirZ.toDouble()).toFloat()
-        if (length < 0.0001f) {
-            // Centers coincide: pick an arbitrary escape direction.
-            dirX = 1f
-            dirZ = 0f
-        } else {
-            dirX /= length
-            dirZ /= length
+    // Step 1: original point is overlap-free and clamp barely moved it → return as-is.
+    val clampedOriginal = clampToFootprint(walls, point, margin, rooms)
+    val clampShift =
+        hypot(
+            (clampedOriginal.x - point.x).toDouble(),
+            (clampedOriginal.z - point.z).toDouble(),
+        ).toFloat()
+    val originalBox =
+        yawBoxFor(
+            Vector3(clampedOriginal.x, pivotY, clampedOriginal.z),
+            yawDegrees,
+            scale,
+            center,
+            halfExtents,
+        )
+    if (clampShift < 0.001f && others.none { yawBoxesOverlap(originalBox, it, 0f) }) {
+        return clampedOriginal
+    }
+    // Step 2: spiral search — 8 directions per ring, deterministic order (max 160 candidates).
+    var r = 0.1f
+    while (r <= 2.0f) {
+        for (dir in 0 until 8) {
+            val rad = Math.toRadians((dir * 45).toDouble())
+            val dx = (r * Math.cos(rad)).toFloat()
+            val dz = (r * Math.sin(rad)).toFloat()
+            val candidate = PlanPoint(point.x + dx, point.z + dz)
+            val clamped = clampToFootprint(walls, candidate, margin, rooms)
+            val candidateBox =
+                yawBoxFor(
+                    Vector3(clamped.x, pivotY, clamped.z),
+                    yawDegrees,
+                    scale,
+                    center,
+                    halfExtents,
+                )
+            if (others.none { yawBoxesOverlap(candidateBox, it, 0f) }) {
+                return clamped
+            }
         }
-        val stepped =
-            PlanPoint(
-                current.x + dirX * SEPARATION_STEP_METERS,
-                current.z + dirZ * SEPARATION_STEP_METERS,
-            )
-        current = clampToFootprint(walls, stepped, margin, rooms)
+        r += 0.1f
     }
     return null
 }
@@ -789,7 +795,7 @@ internal fun resolveAiPlacements(
     layout.placements.forEach { placement ->
         val model = resolveCatalogModel(placement.modelName, catalog)
         if (model == null) {
-            skipped += "\"${placement.modelName}\" (not in the model library)"
+            skipped += "\"${placement.modelName}\"（不在模型库）"
             return@forEach
         }
         // The AI's scale multiplies the model's recommended size; everything below uses the
@@ -818,11 +824,11 @@ internal fun resolveAiPlacements(
                 rooms = rooms,
             )
         if (separated == null) {
-            skipped += "\"${model.displayName}\" (no free space left)"
+            skipped += "\"${model.displayName}\"（没有足够空间）"
             return@forEach
         }
         if (separated != clamped) {
-            adjusted += "\"${model.displayName}\" nudged to avoid overlap"
+            adjusted += "\"${model.displayName}\"已挪位以避免重叠"
         }
         accepted +=
             ResolvedAiPlacement(
@@ -860,7 +866,7 @@ internal suspend fun requestAiLayout(
     maxIterations: Int = 3,
     previousNotes: String? = null,
     rooms: List<DetectedRoom> = emptyList(),
-    aiModel: String = "",
+    endpoint: AiEndpoint,
 ): AiLayout {
     val (system, user) =
         buildArrangementMessages(
@@ -884,9 +890,8 @@ internal suspend fun requestAiLayout(
     if (rooms.isNotEmpty()) {
         Log.w(TAG, "multi-room plan: ${rooms.size} rooms detected, included in prompt")
     }
-    val effectiveModel = aiModel.ifBlank { BuildConfig.AI_API_MODEL }
-    Log.w(TAG, "request model: $effectiveModel")
-    val content = postChatCompletion(system, user, effectiveModel)
+    Log.w(TAG, "request model: ${endpoint.model}")
+    val content = postChatCompletion(system, user, endpoint)
     return parseAiLayout(content)
 }
 
@@ -901,11 +906,15 @@ private fun wallBounds(walls: List<PlanWall>): PlanBounds {
     )
 }
 
-private suspend fun postChatCompletion(system: String, user: String, model: String): String {
+private suspend fun postChatCompletion(
+    system: String,
+    user: String,
+    endpoint: AiEndpoint,
+): String {
     var lastTimeout: java.net.SocketTimeoutException? = null
     repeat(MAX_HTTP_ATTEMPTS) { attempt ->
         try {
-            return postChatCompletionOnce(system, user, model)
+            return postChatCompletionOnce(system, user, endpoint)
         } catch (error: java.net.SocketTimeoutException) {
             lastTimeout = error
             Log.w(TAG, "request timed out (attempt ${attempt + 1}/$MAX_HTTP_ATTEMPTS)")
@@ -914,16 +923,19 @@ private suspend fun postChatCompletion(system: String, user: String, model: Stri
     throw AiArrangeException("AI service timed out twice — the relay is congested, try again")
 }
 
-private suspend fun postChatCompletionOnce(system: String, user: String, model: String): String =
+private suspend fun postChatCompletionOnce(
+    system: String,
+    user: String,
+    endpoint: AiEndpoint,
+): String =
     withContext(Dispatchers.IO) {
-        val key = BuildConfig.AI_API_KEY
-        if (key.isBlank()) {
-            throw AiArrangeException("AI key missing — set ai.api.key in local.properties")
+        if (endpoint.apiKey.isBlank()) {
+            throw AiArrangeException("未配置 API 密钥，请在设置页添加后重试")
         }
-        val base = BuildConfig.AI_API_BASE.trim().trimEnd('/')
+        val base = endpoint.baseUrl.trim().trimEnd('/')
         val payload =
             JSONObject()
-                .put("model", model)
+                .put("model", endpoint.model)
                 // No "temperature": some upstreams (e.g. gpt-5 reasoning) 400 on any
                 // non-default value, and JSON mode carries the determinism we need.
                 .put("response_format", JSONObject().put("type", "json_object"))
@@ -941,7 +953,7 @@ private suspend fun postChatCompletionOnce(system: String, user: String, model: 
                 readTimeout = READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Authorization", "Bearer ${endpoint.apiKey}")
             }
         try {
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -971,7 +983,7 @@ private suspend fun postChatCompletionOnce(system: String, user: String, model: 
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "request failed", error)
-            throw AiArrangeException(error.message ?: "network error")
+            throw AiArrangeException(error.message ?: "网络错误")
         } finally {
             connection.disconnect()
         }

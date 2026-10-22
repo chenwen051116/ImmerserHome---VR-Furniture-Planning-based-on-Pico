@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.testfull.BuildConfig
+import com.example.testfull.fengshui.FengshuiController
+import com.example.testfull.fengshui.buildLiveScene
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.AssetBundle
@@ -59,56 +61,19 @@ private data class RoomNavigationPosition(
     val z: Float = 0f,
 )
 
-/** Smoothed pose of the view-following placement HUD. */
-private class HudFollowState {
-    var position: Vector3? = null
-    var yaw: Float = 0f
-    var lastUpdateAt: Long = 0L
+/**
+ * One-shot anchor bookkeeping. The main panel and launcher are anchored once when the
+ * UI rig is (re)activated; the placement HUD snaps once per placement session. None of
+ * the panels follow the head afterwards: every transform change redraws the panel
+ * surface, which is what made the emulator stutter when they followed every tick.
+ */
+private class PanelAnchors {
+    /** UI rig (main panel + launcher): true once anchored for the current activation. */
+    var rigDone = false
+
+    /** Placement HUD: true once snapped for the current placement session. */
+    var hudDone = false
 }
-
-/** Smoothed pose of the view-following UI rig (main panels + launcher). */
-private class UiRigFollowState {
-    var eye: Vector3? = null
-    var forward: Vector3? = null
-    var lastUpdateAt: Long = 0L
-    var lastUiOpen: Boolean = true
-    var loggedHmdPose: Boolean = false
-}
-
-/** Shortest-arc interpolation between two yaw angles, in degrees. */
-private fun lerpAngleDegrees(from: Float, to: Float, t: Float): Float {
-    var delta = (to - from) % 360f
-    if (delta > 180f) delta -= 360f
-    if (delta < -180f) delta += 360f
-    return from + delta * t
-}
-
-private fun angleDeltaDegrees(a: Float, b: Float): Float {
-    var delta = (b - a) % 360f
-    if (delta > 180f) delta -= 360f
-    if (delta < -180f) delta += 360f
-    return kotlin.math.abs(delta)
-}
-
-// The HUD redraws its whole surface on every transform change — on the emulator a
-// per-frame move is enough to trip the ANR watchdog. Rate-limit updates and ignore
-// sub-centimeter jitter; snap instantly when the user turned far away instead.
-private const val HUD_UPDATE_INTERVAL_MS = 150L
-// The main panel rig updates faster than the placement HUD so rotation tracking
-// feels tight — at 150ms the panel visibly lags behind head turns (up to ~9° at
-// 60°/s), which reads as an elliptical swing. 50ms (20 Hz) is smooth enough for
-// yaw following without tripping the emulator ANR watchdog.
-private const val UI_RIG_UPDATE_INTERVAL_MS = 50L
-private const val HUD_SNAP_DISTANCE_METERS = 0.6f
-private const val HUD_MIN_MOVE_METERS = 0.02f
-private const val HUD_MIN_YAW_DEGREES = 2f
-
-// The whole UI rig glues itself to the user's view (yaw only, like an AR panel). Every moved
-// panel redraws its surface, so the rig gets a slightly larger dead zone than the single
-// placement HUD, and snaps instantly on big turns instead of lagging behind.
-private const val UI_RIG_MIN_MOVE_METERS = 0.03f
-private const val UI_RIG_MIN_YAW_DEGREES = 3f
-private const val UI_RIG_SNAP_YAW_DEGREES = 40f
 
 /** Thread-safe slot for the latest tracking data; providers post off the main thread. */
 private class AimState {
@@ -223,19 +188,23 @@ private suspend fun resolveRoomTextures(
     )
 }
 
-private enum class MainPanel { RoomPlan, FurnitureLibrary, AiArrange }
+private enum class MainPanel { RoomPlan, FurnitureLibrary, AiArrange, Settings }
 
 @Composable
 fun HomeStage() {
     var selectedEnvironment by remember { mutableStateOf(AppEnvironment.ROOM) }
     var showcaseScene by remember { mutableStateOf<Entity?>(null) }
     var roomAvailable by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Building room…") }
+    var status by remember { mutableStateOf("正在构建房间…") }
     var editorExpanded by remember { mutableStateOf(false) }
     // The launcher icon folds every main panel away (or opens them all) with one tap.
     var uiOpen by remember { mutableStateOf(true) }
     // Single active panel in the main switcher (room plan / furniture / AI arrange).
     var activePanel by remember { mutableStateOf(MainPanel.RoomPlan) }
+    // Tracks which panel was shown before opening Settings, so "返回" returns there.
+    var panelBeforeSettings by remember { mutableStateOf(MainPanel.RoomPlan) }
+    // Bumped whenever a provider key/model changes so SettingsPanel rows refresh.
+    var aiConfigRevision by remember { mutableIntStateOf(0) }
     var draftPlan by remember { mutableStateOf(demoFloorPlan()) }
     var appliedPlan by remember { mutableStateOf(draftPlan) }
     var applyRevision by remember { mutableIntStateOf(0) }
@@ -246,13 +215,27 @@ fun HomeStage() {
     // --- Model placement state ---
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // P6 风水：启动只加载规则库；场景改由 syncFengshuiScene() 用活房间数据喂入
+    // （静态演示 JSON 保留在 assets，不再随启动加载）。
+    LaunchedEffect(Unit) {
+        try {
+            FengshuiController.init(context.assets)
+        } catch (t: Throwable) {
+            android.util.Log.w("Fengshui", "fengshui: init threw", t)
+        }
+    }
     val placementController = remember { PlacementController() }
     val aimState = remember { AimState() }
-    val hudFollow = remember { HudFollowState() }
-    val uiRig = remember { UiRigFollowState() }
-    // Drives the view-following rig: SpatialView's update lambda only re-runs when a state it
-    // reads changes, so this ticker keeps the rig tracking the head between clicks.
-    var rigTick by remember { mutableIntStateOf(0) }
+    val anchors = remember { PanelAnchors() }
+    // TEMP DIAG: counts SpatialView update-lambda invocations (plain var, no recomposition).
+    var updateDiagTick = 0
+    // One-shot anchor pulse: SpatialView's update lambda only re-runs when a state it
+    // reads changes, so this counter nudges it while the HUD snap is still pending. It
+    // stops as soon as the snap lands — the HUD never moves afterwards.
+    var hudAnchorPulse by remember { mutableIntStateOf(0) }
+    // Same one-shot pulse for the UI rig: it re-anchors the fixed floating panels whenever
+    // the UI opens, retrying until the attachment entities and the first HMD pose are ready.
+    var rigAnchorPulse by remember { mutableIntStateOf(0) }
     val controllerProvider = remember { ControllerTrackingProvider() }
     val hmdProvider = remember { HMDTrackingProvider() }
     var availableModels by remember { mutableStateOf<List<LibraryModel>>(emptyList()) }
@@ -261,7 +244,10 @@ fun HomeStage() {
     var modelScale by remember { mutableStateOf(1f) }
     var modelRotation by remember { mutableStateOf(0f) }
     var placedCount by remember { mutableIntStateOf(0) }
-    var aimStatus by remember { mutableStateOf("Aim: idle") }
+    var aimStatus by remember { mutableStateOf("瞄准：待命") }
+    var ghostHidden by remember { mutableStateOf(false) }
+    // 风水诊断弹窗（P6）：AiArrangePanel「风水诊断」按钮触发，SpatialPopup 玻璃壳内置。
+    var fengshuiVisible by remember { mutableStateOf(false) }
     // AI Arrange option toggles. Advanced Thinking prepends the AdventureX fengshui
     // config JSON as a pre-prompt; Plan Mode makes the AI return analysis/suggestions
     // only without placing any furniture; Iterate makes the AI self-evaluate and
@@ -275,16 +261,38 @@ fun HomeStage() {
     var aiPrompt by remember { mutableStateOf("") }
     var aiBusy by remember { mutableStateOf(false) }
     var aiStatus by remember { mutableStateOf("") }
-    // Selected AI model — defaults to the BuildConfig value (local.properties ai.api.model)
-    // but can be switched at runtime from the Arrange panel. Lets the user fall back to
-    // gpt-4o when the flagship 524s on the relay's Cloudflare edge.
-    var aiModel by remember { mutableStateOf(BuildConfig.AI_API_MODEL) }
+    // Selected AI provider + model — initialized from the per-provider SharedPreferences
+    // (P5 settings UI will let the user switch providers and edit models). The "local"
+    // provider mirrors the BuildConfig relay (local.properties ai.api.base/ai.api.models)
+    // so existing behavior is preserved until a cloud provider is configured with a key.
+    var aiProviderId by remember {
+        mutableStateOf(AiProviderRegistry.selectedProviderId(context))
+    }
+    var aiModel by remember {
+        mutableStateOf(AiProviderRegistry.selectedModel(context, aiProviderId))
+    }
 
     // --- Surface texture state ---
     var availableTextures by remember { mutableStateOf<List<TextureSpec>>(emptyList()) }
     var selectedTextures by remember { mutableStateOf<Map<SurfaceSlot, String?>>(emptyMap()) }
     var roomTextures by remember { mutableStateOf(RoomTextures()) }
     val textureCache = remember { TextureCache() }
+
+    // 活场景同步（P6）：把当前户型 + 已摆家具快照喂给风水引擎；构建失败静默跳过。
+    // 附带 heading 验证日志：放一张床后对照此输出确认 heading=脚朝方向（床头在反向）。
+    fun syncFengshuiScene() {
+        val scene =
+            buildLiveScene(appliedPlan, placementController.placedSummaries()) ?: return
+        FengshuiController.updateScene(scene)
+        scene.furniture.forEach {
+            android.util.Log.i(
+                "Fengshui",
+                "live: ${it.id} type=${it.type} heading=${it.headingDeg} " +
+                    "size=${it.size.first}x${it.size.second} h=${it.height} " +
+                    "@(${it.center.x},${it.center.y})",
+            )
+        }
+    }
 
     // Single entry point for AI arranging, used by the panel button and the debug hook.
     val runAiArrange: () -> Unit = runAiArrange@{
@@ -294,9 +302,13 @@ fun HomeStage() {
                 "models=${availableModels.size} catalog=${modelCatalog.size}",
         )
         if (aiBusy) return@runAiArrange
+        if (AiProviderRegistry.resolveAiEndpoint(context, aiProviderId, aiModel).apiKey.isEmpty()) {
+            aiStatus = "未配置 API 密钥：${AiProviderRegistry.byId(aiProviderId)?.displayName ?: aiProviderId}"
+            return@runAiArrange
+        }
         scope.launch {
             aiBusy = true
-            aiStatus = "Asking AI ($aiModel)…"
+            aiStatus = "正在询问 AI（$aiModel）…"
             try {
                 // Scan/measure on demand so the button works even when the user never pressed
                 // "Scan models folder".
@@ -307,13 +319,11 @@ fun HomeStage() {
                     availableTextures = scanTextures(context)
                 }
                 if (modelCatalog.isEmpty()) {
-                    aiStatus = "Measuring models…"
+                    aiStatus = "正在测量模型…"
                     modelCatalog = buildCatalog(availableModels)
                 }
                 if (modelCatalog.isEmpty()) {
-                    aiStatus =
-                        "No usable models — push .glb files to the app's " +
-                            "files/models folder first."
+                    aiStatus = "没有可用模型，请先将 .glb 文件放入应用的 files/models 文件夹"
                     return@launch
                 }
                 val (footprintWalls, footprintMargin) = localFootprint(appliedPlan)
@@ -381,21 +391,21 @@ fun HomeStage() {
                             )
                         if (placed) {
                             spawned += 1
-                            aiStatus = "Placing… $spawned/${resolved.accepted.size}"
+                            aiStatus = "正在摆放… $spawned/${resolved.accepted.size}"
                         }
                         // Let frames through between physics spawns (ANR guard for the emulator).
                         delay(200)
                     }
                     placedCount = placementController.placedCount
                     buildString {
-                        append("AI placed $spawned of ${layout.placements.size}.")
+                        append("AI 已摆放 $spawned/${layout.placements.size} 件")
                         if (resolved.adjusted.isNotEmpty()) {
-                            append(" Adjusted: ")
+                            append(" 已调整：")
                             append(resolved.adjusted.joinToString(", "))
                             append(".")
                         }
                         if (resolved.skipped.isNotEmpty()) {
-                            append(" Skipped: ")
+                            append(" 已跳过：")
                             append(resolved.skipped.joinToString(", "))
                             append(".")
                         }
@@ -412,7 +422,7 @@ fun HomeStage() {
                         val resolvedTextures =
                             resolveAiTextures(layout.textures, availableTextures)
                         if (resolvedTextures.resolved.isNotEmpty()) {
-                            aiStatus = "Applying textures…"
+                            aiStatus = "正在应用贴图…"
                             selectedTextures =
                                 selectedTextures +
                                     resolvedTextures.resolved.mapValues { it.value.displayName }
@@ -431,7 +441,7 @@ fun HomeStage() {
                             }
                         }
                         if (resolvedTextures.skipped.isNotEmpty()) {
-                            " Textures skipped: " +
+                            " 贴图已跳过：" +
                                 resolvedTextures.skipped.joinToString(", ") + "."
                         } else {
                             ""
@@ -454,7 +464,9 @@ fun HomeStage() {
                         iteration = 0,
                         maxIterations = ITERATE_MAX_ITERATIONS,
                         rooms = detectedRooms,
-                        aiModel = aiModel,
+                        endpoint = AiProviderRegistry.resolveAiEndpoint(
+                            context, aiProviderId, aiModel,
+                        ),
                     )
                 // Plan Mode: the AI returned analysis/suggestions only (no placements).
                 // Surface them in the status and skip the spawn/texture steps entirely.
@@ -462,7 +474,7 @@ fun HomeStage() {
                     val suggestionCount = layout.suggestions.size
                     aiStatus =
                         buildString {
-                            append("Plan mode — $suggestionCount suggestion(s).")
+                            append("方案模式 — 共 $suggestionCount 条建议。")
                             layout.notes?.let { append(" $it") }
                             if (layout.suggestions.isNotEmpty()) {
                                 append(" • ")
@@ -476,11 +488,13 @@ fun HomeStage() {
                 // for it, so the spawns below land in the new room.
                 val textureNote = applyTextures(layout)
                 val spawnNote = spawnLayout(layout)
+                syncFengshuiScene()
                 aiStatus =
                     buildString {
                         append(spawnNote)
                         append(textureNote)
                         layout.notes?.let { append(" $it") }
+                        append(" · 可点风水诊断查看建议")
                     }
 
                 // ITERATE mode: re-invoke the AI with the now-placed layout and let it
@@ -491,7 +505,7 @@ fun HomeStage() {
                     var lastNotes = layout.notes
                     var iter = 1
                     while (iter <= ITERATE_MAX_ITERATIONS) {
-                        aiStatus = "Iterating $iter/$ITERATE_MAX_ITERATIONS — evaluating layout…"
+                        aiStatus = "迭代中 $iter/$ITERATE_MAX_ITERATIONS — 正在评估布局…"
                         val iterLayout =
                             requestAiLayout(
                                 userPrompt = aiPrompt,
@@ -508,12 +522,14 @@ fun HomeStage() {
                                 maxIterations = ITERATE_MAX_ITERATIONS,
                                 previousNotes = lastNotes,
                                 rooms = detectedRooms,
-                                aiModel = aiModel,
+                                endpoint = AiProviderRegistry.resolveAiEndpoint(
+                                    context, aiProviderId, aiModel,
+                                ),
                             )
                         if (iterLayout.satisfied) {
                             aiStatus =
                                 buildString {
-                                    append("AI satisfied after $iter iteration(s).")
+                                    append("AI 在 $iter 次迭代后满意。")
                                     iterLayout.notes?.let { append(" $it") }
                                 }
                             break
@@ -523,16 +539,17 @@ fun HomeStage() {
                         if (iterLayout.placements.isEmpty()) {
                             aiStatus =
                                 buildString {
-                                    append("AI stopped at iteration $iter (no revision).")
+                                    append("AI 在第 $iter 次迭代停止（无修改）。")
                                     iterLayout.notes?.let { append(" $it") }
                                 }
                             break
                         }
                         val iterTextureNote = applyTextures(iterLayout)
                         val iterSpawnNote = spawnLayout(iterLayout)
+                        syncFengshuiScene()
                         aiStatus =
                             buildString {
-                                append("Iter $iter/$ITERATE_MAX_ITERATIONS: ")
+                                append("迭代 $iter/$ITERATE_MAX_ITERATIONS：")
                                 append(iterSpawnNote)
                                 append(iterTextureNote)
                                 iterLayout.notes?.let { append(" $it") }
@@ -542,9 +559,9 @@ fun HomeStage() {
                     }
                 }
             } catch (error: AiArrangeException) {
-                aiStatus = "AI error: ${error.message}"
+                aiStatus = "AI 错误：${error.message}"
             } catch (error: Exception) {
-                aiStatus = "AI arrange failed: ${error.message}"
+                aiStatus = "AI 布置失败：${error.message}"
             } finally {
                 aiBusy = false
                 // The ghost was released to keep memory low during the spawn sequence;
@@ -582,19 +599,38 @@ fun HomeStage() {
         true
     }
 
-    // HMD tracking runs all the time: the whole UI rig follows the user's view, not just the
-    // placement ghost. Controller tracking is only needed while placing.
+    // HMD tracking runs all the time: the UI panels are anchored once in front of the user
+    // when opened (fixed floating windows), and the placement HUD needs the same one-shot
+    // anchor. Controller tracking is only needed while placing.
     DisposableEffect(Unit) {
         hmdProvider.start()
         onDispose { hmdProvider.stop() }
     }
 
-    // Rig ticker: nudges the SpatialView update loop ~10x/s so the view-following rig keeps
-    // tracking the head. The rig itself rate-limits and dead-zones actual panel moves.
-    LaunchedEffect(Unit) {
-        while (true) {
-            rigTick += 1
-            delay(100)
+    // Anchor the fixed floating UI panels once whenever the UI opens (the initial state is
+    // open, so this also fires at startup). The panels used to track the head 1:1 at 20 Hz;
+    // every transform change redraws the whole panel surface, which stuttered the emulator.
+    // The pulse retries at 10 Hz until the attachment entities and the first HMD pose are
+    // ready, then stops — afterwards the panels stay fixed in world space.
+    LaunchedEffect(uiOpen) {
+        if (uiOpen) {
+            anchors.rigDone = false
+            while (!anchors.rigDone) {
+                rigAnchorPulse += 1
+                delay(100)
+            }
+        }
+    }
+
+    // Snap the placement HUD once when placing starts, then leave it fixed until placement
+    // ends (the update block resets hudDone on hide, so the next session re-snaps).
+    LaunchedEffect(placementActive, selectedModelName) {
+        if (placementActive && selectedModelName != null) {
+            anchors.hudDone = false
+            while (!anchors.hudDone) {
+                hudAnchorPulse += 1
+                delay(100)
+            }
         }
     }
 
@@ -655,13 +691,26 @@ fun HomeStage() {
                 aimState.dropRequested = false
                 if (placementController.drop()) {
                     placedCount = placementController.placedCount
+                    ghostHidden = true
+                    syncFengshuiScene()
                 }
             }
             val nextStatus =
-                "Aim: $source · target: " +
-                    (if (placementController.hasAimTarget) "yes" else "no") +
-                    (if (placementController.isGhostBlocked) " · BLOCKED (no free space)" else "") +
-                    " · trigger hits: ${aimState.triggerEventCount}"
+                if (source == "none") {
+                    "瞄准：待命"
+                } else {
+                    val src = when (source) {
+                        "controller" -> "手柄"
+                        "headset gaze" -> "视线"
+                        else -> source
+                    }
+                    val target = if (placementController.hasAimTarget) "有" else "无"
+                    val blocked =
+                        if (placementController.isGhostBlocked)
+                            " · 被阻挡（${placementController.blockedReason ?: "无空位"}）"
+                        else ""
+                    "瞄准：$src · 目标: $target$blocked · 扳机次数: ${aimState.triggerEventCount}"
+                }
             if (nextStatus != aimStatus) {
                 aimStatus = nextStatus
             }
@@ -753,7 +802,7 @@ fun HomeStage() {
                 val (footprintWalls, footprintMargin) = localFootprint(appliedPlan)
                 placementController.setFootprint(footprintWalls, footprintMargin)
             } catch (_: Exception) {
-                failures += "generated room"
+                failures += "生成的房间"
             }
 
             try {
@@ -766,7 +815,7 @@ fun HomeStage() {
                         runCatching {
                                 Entity.loadSuspend(modelName = "MyScene", bundle = bundle)
                             }
-                            .onFailure { failures += "showcase" }
+                            .onFailure { failures += "展示场景" }
                             .getOrNull()
                             ?.apply {
                                 components[TransformComponent::class.java]?.setPosition(
@@ -778,7 +827,7 @@ fun HomeStage() {
                     bundle.close()
                 }
             } catch (_: Exception) {
-                failures += "asset bundle"
+                failures += "资产包"
             }
 
             if (!roomAvailable && showcaseScene != null) {
@@ -791,8 +840,8 @@ fun HomeStage() {
                     roomAvailable && failures.isEmpty() ->
                         roomStatus(appliedPlan)
                     roomAvailable ->
-                        "${roomStatus(appliedPlan)} Missing ${failures.distinct().joinToString()}."
-                    else -> "The room could not be generated."
+                        "${roomStatus(appliedPlan)} 缺失 ${failures.distinct().joinToString()}。"
+                    else -> "房间生成失败"
                 }
 
             listOf("main-panel", "placement-hud", "ui-launcher").forEach {
@@ -812,8 +861,8 @@ fun HomeStage() {
                 )
                 content.addEntity(this)
             }
-            // The placement HUD starts hidden; the update loop shows it and glues it to the
-            // user's view while placing.
+            // The placement HUD starts hidden; the update loop shows it and snaps it once
+            // in front of the user when placing starts (fixed while placing).
             attachments.entity(id = "placement-hud")?.apply {
                 enabled = false
                 components[TransformComponent::class.java]?.setPosition(
@@ -823,6 +872,15 @@ fun HomeStage() {
             }
         },
         update = { content, attachments ->
+            // TEMP DIAG
+            updateDiagTick += 1
+            Log.w(
+                TAG,
+                "update diag: tick=$updateDiagTick uiOpen=$uiOpen placementActive=$placementActive " +
+                    "model=$selectedModelName rigDone=${anchors.rigDone} hudDone=${anchors.hudDone} " +
+                    "rigPulse=$rigAnchorPulse hudPulse=$hudAnchorPulse " +
+                    "posNull=${aimState.hmdPosition == null} rotNull=${aimState.hmdRotation == null}",
+            )
             // The launcher folds/opens the main panel (which hosts the switcher). The placement
             // HUD keeps its own visibility rules (it only exists while placing) and the launcher
             // itself stays visible so the interface can always be reopened.
@@ -830,81 +888,24 @@ fun HomeStage() {
                 if (panel.enabled != uiOpen) panel.enabled = uiOpen
             }
 
-            // --- View-following UI rig ---
-            // The single main panel (hosting the switcher) stays centered on the user's gaze.
-            // Yaw only — following pitch would be nauseating. When the interface is folded,
-            // only the launcher follows.
-            // Reading rigTick subscribes this block to the 100 ms ticker — without it the
-            // rig would only re-evaluate when some unrelated state changes (e.g. a click).
-            val rigTickObserved = rigTick
-            val rigHmdPos = aimState.hmdPosition
-            val rigHmdRot = aimState.hmdRotation
-            val rigNow = System.currentTimeMillis()
-            if (rigTickObserved % 50 == 0) {
-                Log.w(
-                    TAG,
-                    "ui rig: alive tick=$rigTickObserved" +
-                        " hmdAge=${rigNow - aimState.hmdUpdatedAt}ms anchored=${uiRig.eye != null}",
-                )
-            }
-            if (uiRig.lastUiOpen != uiOpen) {
-                uiRig.lastUiOpen = uiOpen
-                // Force a snap so reopened panels land in front of the user instead of where
-                // they were when folded away.
-                uiRig.eye = null
-                uiRig.forward = null
-            }
-            if (rigHmdPos != null && rigHmdRot != null && !uiRig.loggedHmdPose) {
-                uiRig.loggedHmdPose = true
-                Log.w(TAG, "ui rig: hmd pose flowing pos=$rigHmdPos")
-            }
-            // Freshness is required only for *tracking*; the very first anchor is allowed to
-            // use the last known pose, however old, so the rig always lands in front of the
-            // user at least once.
-            if (
-                rigHmdPos != null && rigHmdRot != null &&
-                    (rigNow - aimState.hmdUpdatedAt <= AIM_SOURCE_STALE_MS || uiRig.eye == null) &&
-                    rigNow - uiRig.lastUpdateAt >= UI_RIG_UPDATE_INTERVAL_MS
-            ) {
-                val rawFwd = rigHmdRot.rotateVector(Vector3(0f, 0f, -1f))
-                val flatLen = kotlin.math.hypot(rawFwd.x.toDouble(), rawFwd.z.toDouble()).toFloat()
-                if (flatLen > 1e-4f) {
-                    val gazeFwd = Vector3(rawFwd.x / flatLen, 0f, rawFwd.z / flatLen)
-                    val curEye = uiRig.eye
-                    val curFwd = uiRig.forward
-                    val moveDist =
-                        if (curEye == null) Float.MAX_VALUE else (rigHmdPos - curEye).length()
-                    val turnDeg =
-                        if (curFwd == null) {
-                            Float.MAX_VALUE
-                        } else {
-                            val dot =
-                                (curFwd.x * gazeFwd.x + curFwd.z * gazeFwd.z).coerceIn(-1f, 1f)
-                            Math.toDegrees(kotlin.math.acos(dot).toDouble()).toFloat()
-                        }
-                    // No yaw dead zone: a 3° yaw dead zone (the old UI_RIG_MIN_YAW_DEGREES)
-                    // left the panel fixed in world space during small rotations, so it
-                    // swung to the side (appearing farther) then jumped back to center
-                    // (appearing closer) once the threshold was crossed — reading as an
-                    // ellipse. Now we always update when the timer fires. A tiny position
-                    // dead zone stays to avoid sub-millimeter walking jitter.
-                    if (moveDist > UI_RIG_MIN_MOVE_METERS || true) {
-                        val snap =
-                            curEye == null || curFwd == null ||
-                                moveDist > HUD_SNAP_DISTANCE_METERS || turnDeg > UI_RIG_SNAP_YAW_DEGREES
-                        if (snap && curEye == null) {
-                            Log.w(TAG, "ui rig: anchored to view")
-                        }
-                        // Position AND yaw track the head 1:1 — no smoothing. Smoothing
-                        // either one causes problems: lerping position makes the panel
-                        // lag behind walking (changing apparent distance), and lerping
-                        // yaw while tracking position 1:1 makes the panel trace an
-                        // ellipse when rotating (head sways, forward lags).
-                        val eye = rigHmdPos
-                        val fwd = gazeFwd
-                        uiRig.lastUpdateAt = rigNow
-                        uiRig.eye = eye
-                        uiRig.forward = fwd
+            // --- Fixed floating UI panels ---
+            // The rig used to track the head 1:1 at 20 Hz — every transform change redraws
+            // the whole panel surface, which stuttered badly on the emulator. The panels are
+            // now anchored once, in front of the user, when the UI opens (or reopens), then
+            // stay fixed in world space like a floating window. Reading rigAnchorPulse
+            // subscribes this block to the retry pulses while the anchor is still pending.
+            val rigAnchorObserved = rigAnchorPulse
+            if (!anchors.rigDone) {
+                val pos = aimState.hmdPosition
+                val rot = aimState.hmdRotation
+                val mainPanel = attachments.entity(id = "main-panel")
+                val launcher = attachments.entity(id = "ui-launcher")
+                if (pos != null && rot != null && mainPanel != null && launcher != null) {
+                    val rawFwd = rot.rotateVector(Vector3(0f, 0f, -1f))
+                    val flatLen = kotlin.math.hypot(rawFwd.x.toDouble(), rawFwd.z.toDouble()).toFloat()
+                    if (flatLen > 1e-4f) {
+                        val fwd = Vector3(rawFwd.x / flatLen, 0f, rawFwd.z / flatLen)
+                        val eye = pos
                         // left = up × forward (x points right when facing -z)
                         val left = Vector3(fwd.z, 0f, -fwd.x)
 
@@ -932,70 +933,69 @@ fun HomeStage() {
                             placePanel("main-panel", 0.5f, 0f, -0.2f)
                         }
                         placePanel("ui-launcher", 0.55f, 0f, -0.78f)
+                        anchors.rigDone = true
+                        Log.w(
+                            TAG,
+                            "ui rig: anchored fixed panels at eye=$eye pulse=$rigAnchorObserved",
+                        )
                     }
                 }
             }
 
-            // Placement HUD: visible only while placing, floating ahead of the headset so the
-            // Drop button is always within reach. Updates are rate-limited with a jitter dead
-            // zone — re-posing it every frame keeps its surface redrawing, which trips the
-            // ANR watchdog on the emulator.
+            // Placement HUD: visible only while placing. It used to follow the head with
+            // rate-limited lerp updates — every transform change redraws its surface, which
+            // stuttered the emulator. It is now snapped once, in front of the user, when
+            // placement starts, and stays fixed until placement ends. Reading hudAnchorPulse
+            // subscribes this block to the retry pulses while the snap is still pending.
+            // TEMP DIAG: HUD segment pre-state (purely additive).
+            if (placementActive || selectedModelName != null) {
+                val diagHud = attachments.entity(id = "placement-hud")
+                Log.w(
+                    TAG,
+                    "hud diag: entity=${diagHud != null} placementActive=$placementActive " +
+                        "model=$selectedModelName hudDone=${anchors.hudDone} " +
+                        "posNull=${aimState.hmdPosition == null}",
+                )
+            }
+            val hudAnchorObserved = hudAnchorPulse
             attachments.entity(id = "placement-hud")?.let { hud ->
                 val show = placementActive && selectedModelName != null
                 if (hud.enabled != show) hud.enabled = show
                 if (show) {
-                    val hmdPos = aimState.hmdPosition
-                    val hmdRot = aimState.hmdRotation
-                    if (hmdPos != null && hmdRot != null) {
-                        val now = System.currentTimeMillis()
-                        // Snap the HUD to the target the first time it's shown (when
-                        // hudFollow.position is null) so it appears where the user is
-                        // looking immediately, instead of lingering at its initial
-                        // world-origin spawn position for a few frames.
-                        val firstShow = hudFollow.position == null
-                        if (firstShow || now - hudFollow.lastUpdateAt >= HUD_UPDATE_INTERVAL_MS) {
-                            val forward = hmdRot.rotateVector(Vector3(0f, 0f, -1f))
-                            val target =
-                                Vector3(
-                                    hmdPos.x + forward.x * 0.5f,
-                                    hmdPos.y - 0.2f,
-                                    hmdPos.z + forward.z * 0.5f,
-                                )
-                            val targetYaw = yawFacingUserDegrees(target, hmdPos)
-                            val current = hudFollow.position
-                            val distance =
-                                if (current == null) {
-                                    Float.MAX_VALUE
-                                } else {
-                                    (target - current).length()
-                                }
-                            val next =
-                                if (current == null || distance > HUD_SNAP_DISTANCE_METERS) {
-                                    target
-                                } else {
-                                    current + (target - current) * 0.35f
-                                }
-                            val nextYaw = lerpAngleDegrees(hudFollow.yaw, targetYaw, 0.35f)
-                            if (firstShow ||
-                                distance > HUD_MIN_MOVE_METERS ||
-                                angleDeltaDegrees(hudFollow.yaw, targetYaw) >
-                                    HUD_MIN_YAW_DEGREES
-                            ) {
-                                hudFollow.lastUpdateAt = now
-                                hudFollow.position = next
-                                hudFollow.yaw = nextYaw
+                    if (!anchors.hudDone) {
+                        val hmdPos = aimState.hmdPosition
+                        val hmdRot = aimState.hmdRotation
+                        if (hmdPos != null && hmdRot != null) {
+                            // TEMP DIAG: surface any throw from the snap path.
+                            runCatching {
+                                val forward = hmdRot.rotateVector(Vector3(0f, 0f, -1f))
+                                val target =
+                                    Vector3(
+                                        hmdPos.x + forward.x * 0.5f,
+                                        hmdPos.y - 0.2f,
+                                        hmdPos.z + forward.z * 0.5f,
+                                    )
+                                val targetYaw = yawFacingUserDegrees(target, hmdPos)
+                                anchors.hudDone = true
                                 hud.components[TransformComponent::class.java]?.apply {
-                                    setPosition(next)
-                                    setEulerAngles(EulerAngles(yaw = nextYaw))
+                                    setPosition(target)
+                                    setEulerAngles(EulerAngles(yaw = targetYaw))
                                 }
+                                Log.w(
+                                    TAG,
+                                    "placement hud: snapped fixed at $target pulse=$hudAnchorObserved",
+                                )
+                            }.onFailure { t ->
+                                Log.w(
+                                    TAG,
+                                    "hud diag: snap FAILED ${t::class.simpleName}: ${t.message}",
+                                )
                             }
                         }
                     }
                 } else {
-                    // Reset follow state when hiding so the next show snaps fresh.
-                    hudFollow.position = null
-                    hudFollow.yaw = 0f
-                    hudFollow.lastUpdateAt = 0L
+                    // Reset so the next placement session snaps fresh in front of the user.
+                    anchors.hudDone = false
                 }
             }
 
@@ -1052,10 +1052,13 @@ fun HomeStage() {
                         }
                         roomAvailable = true
                         status = roomStatus(appliedPlan)
+                        // 户型变化后（应用新布局/重置/贴图重建）同步活场景：此刻新户型已生效、
+                        // 旧家具已随旧房间销毁，快照最准确。
+                        syncFengshuiScene()
                     }
                     .onFailure {
                         roomAvailable = generatedRoom.room != null
-                        status = "Could not rebuild the room. The previous room is still active."
+                        status = "房间重建失败，仍在使用原房间"
                     }
             }
 
@@ -1090,6 +1093,8 @@ fun HomeStage() {
                         }
                 }
             }
+            // TEMP DIAG: if a tick has no matching "done" line, the lambda threw above.
+            Log.w(TAG, "update diag: done tick=$updateDiagTick")
         },
         attachments = {
             AttachmentPanel(id = "ui-launcher") {
@@ -1098,6 +1103,13 @@ fun HomeStage() {
                     onToggle = {
                         uiOpen = !uiOpen
                         Log.w(TAG, "ui launcher: uiOpen -> $uiOpen")
+                    },
+                    onOpenSettings = {
+                        if (activePanel != MainPanel.Settings) {
+                            panelBeforeSettings = activePanel
+                        }
+                        activePanel = MainPanel.Settings
+                        uiOpen = true
                     },
                 )
             }
@@ -1134,7 +1146,7 @@ fun HomeStage() {
                             },
                             onApplyTextures = {
                                 scope.launch {
-                                    aiStatus = "Applying textures…"
+                                    aiStatus = "正在应用贴图…"
                                     roomTextures =
                                         resolveRoomTextures(
                                             selectedTextures,
@@ -1158,14 +1170,14 @@ fun HomeStage() {
                                 scope.launch {
                                     modelCatalog = buildCatalog(availableModels)
                                     aiStatus =
-                                        "Models: ${availableModels.size} found, " +
-                                            "${modelCatalog.size} AI-ready."
+                                        "模型：找到 ${availableModels.size} 个，" +
+                                            "${modelCatalog.size} 个可用于 AI 布置。"
                                 }
                             },
                             onModelSelected = { model ->
                                 scope.launch {
                                     if (!roomAvailable) {
-                                        status = "Generate a room first before placing furniture."
+                                        status = "请先生成房间，再摆放家具"
                                         return@launch
                                     }
                                     try {
@@ -1181,15 +1193,16 @@ fun HomeStage() {
                                             placementController.scale = defaultScale
                                             modelRotation = 0f
                                             placementActive = true
+                                            ghostHidden = false
                                             // Auto-hide the main panel so the placement HUD is unobstructed.
                                             uiOpen = false
                                         } else {
                                             selectedModelName = null
-                                            status = "Could not load model ${model.displayName}."
+                                            status = "无法加载模型 ${model.displayName}。"
                                         }
                                     } catch (e: Exception) {
                                         selectedModelName = null
-                                        status = "Error loading model: ${e.message}"
+                                        status = "模型加载出错：${e.message}"
                                     }
                                 }
                             },
@@ -1200,6 +1213,7 @@ fun HomeStage() {
                             onClearPlaced = {
                                 placementController.clearPlaced()
                                 placedCount = 0
+                                syncFengshuiScene()
                             },
                         )
                         MainPanel.AiArrange -> AiArrangePanel(
@@ -1211,12 +1225,32 @@ fun HomeStage() {
                             planMode = planMode,
                             iterateMode = iterateMode,
                             aiModel = aiModel,
+                            aiProviderId = aiProviderId,
+                            aiProviders = AiProviderRegistry.providers.map { it.id to it.displayName },
+                            aiProviderModels = run {
+                                val models = AiProviderRegistry.byId(aiProviderId)?.defaultModels ?: emptyList()
+                                val current = AiProviderRegistry.selectedModel(context, aiProviderId)
+                                if (current in models) models else models + current
+                            },
+                            aiKeyMissing = AiProviderRegistry.resolveAiEndpoint(context, aiProviderId, aiModel).apiKey.isEmpty(),
                             onAdvancedThinkingChange = { advancedThinking = it },
                             onPlanModeChange = { planMode = it },
                             onIterateModeChange = { iterateMode = it },
                             onAiPromptChange = { aiPrompt = it },
-                            onAiModelChange = { aiModel = it },
+                            onAiModelChange = {
+                                aiModel = it
+                                AiProviderRegistry.saveModel(context, aiProviderId, it)
+                            },
+                            onAiProviderChange = { id ->
+                                aiProviderId = id
+                                aiModel = AiProviderRegistry.selectedModel(context, id)
+                                AiProviderRegistry.saveProvider(context, id)
+                            },
                             onArrangeWithAi = runAiArrange,
+                            onOpenFengshui = {
+                                syncFengshuiScene()
+                                fengshuiVisible = true
+                            },
                             onResetRoom = {
                                 placementController.clearPlaced()
                                 placedCount = 0
@@ -1229,8 +1263,39 @@ fun HomeStage() {
                                 selectedTextures = emptyMap()
                                 roomTextures = RoomTextures()
                                 applyRevision += 1
-                                status = "Room reset to default layout."
+                                status = "房间已重置为默认布局"
                             },
+                        )
+                        MainPanel.Settings -> SettingsPanel(
+                            rows = remember(aiConfigRevision) {
+                                AiProviderRegistry.providers.map { p ->
+                                    SettingsProviderRow(
+                                        id = p.id,
+                                        displayName = p.displayName,
+                                        isLocal = p.isLocal,
+                                        keyConfigured = AiProviderRegistry
+                                            .resolveAiEndpoint(context, p.id, "").apiKey.isNotEmpty(),
+                                        keyPrefill = AiProviderRegistry.savedKey(context, p.id),
+                                        models = p.defaultModels,
+                                        selectedModel = AiProviderRegistry.selectedModel(context, p.id),
+                                    )
+                                }
+                            },
+                            versionName = BuildConfig.VERSION_NAME,
+                            onSaveKey = { id, key ->
+                                AiProviderRegistry.saveKey(context, id, key)
+                                aiConfigRevision += 1
+                            },
+                            onClearKey = { id ->
+                                AiProviderRegistry.clearKey(context, id)
+                                aiConfigRevision += 1
+                            },
+                            onSelectModel = { id, model ->
+                                AiProviderRegistry.saveModel(context, id, model)
+                                if (id == aiProviderId) aiModel = model
+                                aiConfigRevision += 1
+                            },
+                            onBack = { activePanel = panelBeforeSettings },
                         )
                     }
                 }
@@ -1246,7 +1311,8 @@ fun HomeStage() {
                     onPlacementActiveChange = { active ->
                         placementActive = active
                         if (!active) {
-                            placementController.hideGhost()
+                            placementController.disarmGhost()
+                            ghostHidden = false
                             // Reopen the main panel when the user stops placing.
                             uiOpen = true
                         }
@@ -1255,12 +1321,15 @@ fun HomeStage() {
                         scope.launch {
                             if (placementController.drop()) {
                                 placedCount = placementController.placedCount
+                                ghostHidden = true
+                                syncFengshuiScene()
                             }
                         }
                     },
                     onClearPlaced = {
                         placementController.clearPlaced()
                         placedCount = 0
+                        syncFengshuiScene()
                     },
                     onRotationChange = { degrees ->
                         modelRotation = degrees
@@ -1269,16 +1338,30 @@ fun HomeStage() {
                     onUndo = {
                         if (placementController.undoLast()) {
                             placedCount = placementController.placedCount
+                            syncFengshuiScene()
+                        }
+                    },
+                    ghostHidden = ghostHidden,
+                    onResumeGhost = {
+                        scope.launch {
+                            placementController.resumeGhost()
+                            ghostHidden = false
                         }
                     },
                 )
             }
         },
     )
+
+    // 风水诊断弹窗（P6）：宿主在根布局末尾；SpatialPopup 玻璃壳由面板内部提供。
+    FengshuiPanel(
+        visible = fengshuiVisible,
+        onDismiss = { fengshuiVisible = false },
+    )
 }
 
 private fun roomStatus(plan: FloorPlan): String =
-    "Room ready: ${plan.walls.size} walls, ${plan.openings.size} openings."
+    "房间就绪：${plan.walls.size} 面墙，${plan.openings.size} 个门窗。"
 
 /**
  * Hosts one main panel at a time with semi-transparent arrow buttons on both sides and a
@@ -1305,6 +1388,7 @@ private fun MainPanelSwitcher(
                         MainPanel.RoomPlan -> MainPanel.AiArrange
                         MainPanel.FurnitureLibrary -> MainPanel.RoomPlan
                         MainPanel.AiArrange -> MainPanel.FurnitureLibrary
+                        MainPanel.Settings -> MainPanel.Settings
                     },
                 )
             },
@@ -1336,6 +1420,7 @@ private fun MainPanelSwitcher(
                         MainPanel.RoomPlan -> MainPanel.FurnitureLibrary
                         MainPanel.FurnitureLibrary -> MainPanel.AiArrange
                         MainPanel.AiArrange -> MainPanel.RoomPlan
+                        MainPanel.Settings -> MainPanel.Settings
                     },
                 )
             },
